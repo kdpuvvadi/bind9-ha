@@ -1,0 +1,61 @@
+name: BIND9 DNS Server
+version: "0.1.0"
+slug: bind9
+description: BIND9 DNS server with zone management, automatic PTR records and TTL overrides
+url: https://www.isc.org/bind/
+arch:
+  - aarch64
+  - amd64
+init: false
+startup: services
+boot: auto
+ingress: true
+ingress_port: 8099
+panel_icon: mdi:dns
+panel_title: BIND9 DNS
+homeassistant_api: true
+services:
+  - mqtt:want
+ports:
+  53/udp: 53
+  53/tcp: 53
+ports_description:
+  53/udp: DNS (UDP)
+  53/tcp: DNS (TCP)
+options:
+  forwarders:
+    - 1.1.1.1
+    - 9.9.9.9
+  forward_only: false
+  allow_recursion:
+    - 127.0.0.0/8
+    - 10.0.0.0/8
+    - 172.16.0.0/12
+    - 192.168.0.0/16
+    - fc00::/7
+  allow_query:
+    - any
+  dnssec_validation: auto
+  auto_ptr: true
+  auto_reverse_zones: true
+  reverse_v4_prefix: 24
+  reverse_v6_prefix: 64
+  sensor_mode: auto
+  publish_interval: 30
+  log_level: info
+schema:
+  forwarders:
+    - str
+  forward_only: bool
+  allow_recursion:
+    - str
+  allow_query:
+    - str
+  dnssec_validation: list(auto|yes|no)
+  auto_ptr: bool
+  auto_reverse_zones: bool
+  reverse_v4_prefix: list(8|16|24)
+  reverse_v6_prefix: int(4,124)
+  sensor_mode: list(auto|mqtt|rest|off)
+  publish_interval: int(10,3600)
+  log_level: list(debug|info|warning|error)
