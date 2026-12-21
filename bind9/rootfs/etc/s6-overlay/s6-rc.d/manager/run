@@ -1,0 +1,4 @@
+#!/command/with-contenv bashio
+# shellcheck shell=bash
+bashio::log.info "Starting bind9-manager..."
+exec bind9-manager serve
