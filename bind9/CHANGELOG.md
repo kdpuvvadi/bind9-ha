@@ -1,0 +1,11 @@
+# Changelog
+
+## 0.1.0
+
+- Initial release.
+- BIND9 authoritative and recursive DNS server managed from an Ingress web UI.
+- Zone and record management with validation and rollback.
+- Automatic PTR records and reverse zones.
+- Cache flush and search, global cache settings, and per-hostname minimum TTL
+  overrides through a response policy zone.
+- Home Assistant entities via MQTT discovery, with a REST API fallback.
