@@ -171,6 +171,16 @@ func (z *Zone) FindRecord(id string) *Record {
 	return nil
 }
 
+// Contains reports whether rec belongs to z.
+func (z *Zone) Contains(rec *Record) bool {
+	for _, r := range z.Records {
+		if r == rec {
+			return true
+		}
+	}
+	return false
+}
+
 // RemoveRecord deletes a record by id and reports whether it existed.
 func (z *Zone) RemoveRecord(id string) bool {
 	for i, r := range z.Records {
