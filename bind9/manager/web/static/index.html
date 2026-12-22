@@ -102,6 +102,113 @@
       </section>
     </template>
 
+    <template x-if="route === 'zone'">
+      <section x-data="zonePage">
+        <p><a href="#/zones">&larr; All zones</a></p>
+        <template x-if="zone">
+          <div>
+            <div class="card">
+              <div class="row spread">
+                <h2>
+                  <span class="mono" x-text="zone.name"></span>
+                  <span class="badge" x-text="zone.kind"></span>
+                  <span class="badge info" x-show="zone.auto">auto</span>
+                </h2>
+                <span class="muted small">Serial <span class="mono" x-text="zone.soa.serial"></span></span>
+              </div>
+
+              <h3 x-text="editing ? 'Edit record' : 'Add record'"></h3>
+              <form class="grid" @submit.prevent="save">
+                <label>Name<input x-model.trim="rec.name" placeholder="@ or host" required></label>
+                <label>Type
+                  <select x-model="rec.type">
+                    <template x-for="t in meta.record_types" :key="t"><option :value="t" x-text="t" :selected="t === rec.type"></option></template>
+                  </select>
+                </label>
+                <template x-if="rec.type === 'MX' || rec.type === 'SRV'">
+                  <label>Priority<input x-model.number="rec.priority" type="number" min="0" max="65535"></label>
+                </template>
+                <template x-if="rec.type === 'SRV'">
+                  <label>Weight<input x-model.number="rec.weight" type="number" min="0" max="65535"></label>
+                </template>
+                <template x-if="rec.type === 'SRV'">
+                  <label>Port<input x-model.number="rec.port" type="number" min="0" max="65535"></label>
+                </template>
+                <label class="wide">Value<input x-model.trim="rec.value" :placeholder="placeholder()" required></label>
+                <label>TTL (s, optional)<input x-model.number="rec.ttl" type="number" min="0" max="604800" :placeholder="zone.ttl"></label>
+                <div class="row">
+                  <button class="primary" :disabled="busy" x-text="editing ? 'Save' : 'Add record'"></button>
+                  <button type="button" x-show="editing" @click="reset()">Cancel</button>
+                </div>
+              </form>
+              <p class="muted small" x-show="(rec.type === 'A' || rec.type === 'AAAA') && meta.auto_ptr">
+                A matching PTR record is created automatically in the reverse zone for this address.
+              </p>
+            </div>
+
+            <div class="card">
+              <div class="row spread">
+                <h2>Records</h2>
+                <input type="search" x-model="filter" placeholder="Filter records">
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead><tr><th>Name</th><th>Type</th><th>Value</th><th>TTL</th><th></th></tr></thead>
+                  <tbody>
+                    <template x-for="r in filtered()" :key="r.id">
+                      <tr>
+                        <td class="mono" x-text="r.name"></td>
+                        <td><span class="badge" x-text="r.type"></span></td>
+                        <td class="mono">
+                          <span x-text="display(r)"></span>
+                          <span class="badge info" x-show="r.auto" :title="'Generated from ' + r.source">auto</span>
+                        </td>
+                        <td x-text="r.ttl ? fmtDuration(r.ttl) : 'default'"></td>
+                        <td class="actions">
+                          <template x-if="!r.auto">
+                            <span>
+                              <button class="link" @click="edit(r)">Edit</button>
+                              <button class="link danger" @click="remove(r)">Delete</button>
+                            </span>
+                          </template>
+                        </td>
+                      </tr>
+                    </template>
+                    <tr x-show="!zone.records.length">
+                      <td colspan="5" class="muted">No records. The SOA and NS records are generated from the zone settings.</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="card">
+              <h2>Zone settings</h2>
+              <form class="grid" @submit.prevent="saveSettings">
+                <label>Primary name server<input x-model.trim="settings.primary_ns"></label>
+                <label>Admin email<input x-model.trim="settings.admin_email" type="email"></label>
+                <label>Default TTL (s)<input x-model.number="settings.ttl" type="number" min="60"></label>
+                <label>Refresh (s)<input x-model.number="settings.refresh" type="number" min="60"></label>
+                <label>Retry (s)<input x-model.number="settings.retry" type="number" min="60"></label>
+                <label>Expire (s)<input x-model.number="settings.expire" type="number" min="60"></label>
+                <label>Negative TTL (s)<input x-model.number="settings.minimum" type="number" min="0"></label>
+                <button class="primary" :disabled="busy">Save settings</button>
+              </form>
+            </div>
+
+            <div class="card">
+              <div class="row spread">
+                <h2>Zone file</h2>
+                <button @click="toggleFile()" x-text="file === null ? 'Show' : 'Hide'"></button>
+              </div>
+              <pre class="zonefile mono" x-show="file !== null" x-text="file"></pre>
+            </div>
+          </div>
+        </template>
+        <div class="card muted" x-show="!zone && !loading">Zone not found.</div>
+      </section>
+    </template>
+
     <!-- pages -->
   </main>
 

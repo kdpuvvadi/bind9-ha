@@ -132,4 +132,128 @@ document.addEventListener("alpine:init", () => {
       }
     },
   }));
+
+  const blankRecord = () => ({ name: "", type: "A", value: "", ttl: null, priority: 10, weight: 0, port: 0 });
+  const placeholders = {
+    A: "192.168.1.20", AAAA: "fd00::20", CNAME: "nas or host.example.com.", MX: "mail.example.com.",
+    TXT: "v=spf1 -all", SRV: "target.example.com.", NS: "ns2.example.com.", CAA: '0 issue "letsencrypt.org"',
+    PTR: "host.example.com.",
+  };
+
+  Alpine.data("zonePage", () => ({
+    zone: null,
+    loading: true,
+    busy: false,
+    editing: null,
+    filter: "",
+    file: null,
+    rec: blankRecord(),
+    settings: {},
+
+    init() {
+      this.load();
+      this.$watch("param", () => { this.reset(); this.file = null; this.load(); });
+    },
+
+    url(suffix = "") {
+      return "api/zones/" + encodeURIComponent(this.param) + suffix;
+    },
+
+    async load() {
+      this.loading = true;
+      try {
+        this.zone = await api("GET", this.url());
+        const s = this.zone.soa;
+        this.settings = {
+          primary_ns: s.primary_ns, admin_email: s.admin_email, ttl: this.zone.ttl,
+          refresh: s.refresh, retry: s.retry, expire: s.expire, minimum: s.minimum,
+        };
+        if (this.zone.kind === "reverse" && !this.editing) this.rec.type = "PTR";
+        if (this.file !== null) this.file = await api("GET", this.url("/file"));
+      } catch (e) {
+        this.zone = null;
+        if (!/not found/.test(e.message)) this.notify(e.message, "err");
+      } finally {
+        this.loading = false;
+      }
+    },
+
+    placeholder() { return placeholders[this.rec.type] || ""; },
+
+    display(r) {
+      if (r.type === "MX") return `${r.priority} ${r.value}`;
+      if (r.type === "SRV") return `${r.priority} ${r.weight} ${r.port} ${r.value}`;
+      return r.value;
+    },
+
+    filtered() {
+      const q = this.filter.toLowerCase();
+      if (!q) return this.zone.records;
+      return this.zone.records.filter(r => (r.name + " " + r.type + " " + r.value).toLowerCase().includes(q));
+    },
+
+    reset() {
+      this.editing = null;
+      this.rec = blankRecord();
+      if (this.zone && this.zone.kind === "reverse") this.rec.type = "PTR";
+    },
+
+    edit(r) {
+      this.editing = r.id;
+      this.rec = { name: r.name, type: r.type, value: r.value, ttl: r.ttl || null, priority: r.priority || 0, weight: r.weight || 0, port: r.port || 0 };
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    },
+
+    async save() {
+      this.busy = true;
+      const body = { ...this.rec, ttl: this.rec.ttl || 0 };
+      try {
+        if (this.editing) {
+          await api("PUT", this.url("/records/" + this.editing), body);
+          this.notify("Record updated");
+        } else {
+          await api("POST", this.url("/records"), body);
+          this.notify("Record added");
+        }
+        this.reset();
+        await this.load();
+        this.loadMeta();
+      } catch (e) {
+        this.notify(e.message, "err");
+      } finally {
+        this.busy = false;
+      }
+    },
+
+    async remove(r) {
+      if (!confirm(`Delete ${r.type} record ${r.name} -> ${this.display(r)}?`)) return;
+      try {
+        await api("DELETE", this.url("/records/" + r.id));
+        this.notify("Record deleted");
+        if (this.editing === r.id) this.reset();
+        await this.load();
+        this.loadMeta();
+      } catch (e) {
+        this.notify(e.message, "err");
+      }
+    },
+
+    async saveSettings() {
+      this.busy = true;
+      try {
+        await api("PUT", this.url(), this.settings);
+        this.notify("Zone settings saved");
+        await this.load();
+      } catch (e) {
+        this.notify(e.message, "err");
+      } finally {
+        this.busy = false;
+      }
+    },
+
+    async toggleFile() {
+      if (this.file !== null) { this.file = null; return; }
+      try { this.file = await api("GET", this.url("/file")); } catch (e) { this.notify(e.message, "err"); }
+    },
+  }));
 });
