@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.0
+
+- New Guide page with basic setup steps using this server's address. When
+  DNS over TLS, HTTPS or QUIC is enabled, it adds the hostname, port, client
+  setup and a test command for each, and warns about unmapped ports.
+- Status page: Reset counters moved to the header next to the other actions,
+  and the header has more space below it.
+
 ## 0.6.0
 
 - Export any zone as a BIND zone file, and import zone files from this app or
