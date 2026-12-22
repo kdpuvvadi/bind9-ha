@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"net/http"
 
 	"bind9-manager/internal/ptr"
@@ -19,6 +20,19 @@ type meta struct {
 func (s *Server) routeMeta() {
 	s.mux.HandleFunc("GET /api/meta", s.getMeta)
 	s.mux.HandleFunc("POST /api/actions/regenerate-ptr", s.regeneratePTR)
+	s.mux.HandleFunc("POST /api/actions/reload", s.reload)
+}
+
+func (s *Server) reload(w http.ResponseWriter, _ *http.Request) {
+	if s.RNDC == nil {
+		writeErr(w, errors.New("rndc unavailable"))
+		return
+	}
+	if err := s.RNDC.Reload(); err != nil {
+		writeErr(w, err)
+		return
+	}
+	ok(w)
 }
 
 func (s *Server) getMeta(w http.ResponseWriter, _ *http.Request) {

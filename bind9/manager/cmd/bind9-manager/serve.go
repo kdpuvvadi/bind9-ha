@@ -12,7 +12,10 @@ import (
 
 	"bind9-manager/internal/api"
 	"bind9-manager/internal/bind"
+	"bind9-manager/internal/cache"
 	"bind9-manager/internal/config"
+	"bind9-manager/internal/override"
+	"bind9-manager/internal/render"
 	"bind9-manager/internal/service"
 	"bind9-manager/internal/store"
 	"bind9-manager/internal/supervisor"
@@ -44,7 +47,34 @@ func serve(opts config.Options, paths config.Paths) error {
 	svc := service.New(st, opts, paths, &bind.Checker{}, rndc)
 	sup := supervisor.FromEnv()
 
-	srv := &api.Server{Svc: svc, Supervisor: sup, Static: web.FS()}
+	key, err := bind.ReadKey(paths.ManagerKey())
+	if err != nil {
+		return err
+	}
+	engine := &override.Engine{
+		Resolver: &override.DNSResolver{Server: "127.0.0.1:53"},
+		Updater: &override.RPZUpdater{
+			Server: "127.0.0.1:53", Zone: render.RPZZone,
+			KeyName: key.Name, KeySecret: key.Secret,
+		},
+		Flusher:    rndc,
+		ServeStale: func() bool { return svc.CacheSettings().ServeStale },
+		IsManaged:  func(h string) bool { return st.Snapshot().ZoneFor(h) != nil },
+	}
+	svc.OnOverridesChange(engine.SetRules)
+	svc.OnChange(func() { engine.SetRules(svc.Overrides()) })
+	go func() {
+		if waitForNamed(ctx, rndc) {
+			engine.Start(ctx, svc.Overrides())
+		}
+	}()
+
+	cacheCtl := &cache.Controller{RNDC: rndc, DumpPath: paths.CacheDump(), AfterFlush: engine.RefreshMatching}
+
+	srv := &api.Server{
+		Svc: svc, Supervisor: sup, Static: web.FS(),
+		Cache: cacheCtl, Overrides: engine, RNDC: rndc,
+	}
 	addr := os.Getenv("BIND9_LISTEN")
 	if addr == "" {
 		addr = ":8099"
@@ -61,4 +91,18 @@ func serve(opts config.Options, paths config.Paths) error {
 		return err
 	}
 	return nil
+}
+
+// waitForNamed blocks until rndc can reach named or ctx ends.
+func waitForNamed(ctx context.Context, rndc *bind.RNDC) bool {
+	for {
+		if _, err := rndc.Status(); err == nil {
+			return true
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(2 * time.Second):
+		}
+	}
 }

@@ -11,6 +11,9 @@ import (
 	"os"
 	"time"
 
+	"bind9-manager/internal/bind"
+	"bind9-manager/internal/cache"
+	"bind9-manager/internal/override"
 	"bind9-manager/internal/service"
 	"bind9-manager/internal/supervisor"
 )
@@ -23,6 +26,9 @@ type Server struct {
 	Svc        *service.Service
 	Supervisor *supervisor.Client
 	Static     fs.FS
+	Cache      *cache.Controller
+	Overrides  *override.Engine
+	RNDC       *bind.RNDC
 
 	mux *http.ServeMux
 }
@@ -32,6 +38,8 @@ func (s *Server) Handler() http.Handler {
 	s.mux = http.NewServeMux()
 	s.routeZones()
 	s.routeMeta()
+	s.routeCache()
+	s.routeOverrides()
 	if s.Static != nil {
 		s.mux.Handle("GET /", http.FileServerFS(s.Static))
 	}
