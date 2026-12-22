@@ -1,0 +1,60 @@
+name: Test
+
+# Runs on every pull request and on pushes to main. Make this check required
+# in the branch protection rules so a PR can only merge once it passes.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    name: Go vet and test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: bind9/manager/go.mod
+          cache-dependency-path: bind9/manager/go.sum
+      - name: Check formatting
+        working-directory: bind9/manager
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "These files need gofmt:" >&2
+            echo "$unformatted" >&2
+            exit 1
+          fi
+      - name: Vet
+        working-directory: bind9/manager
+        run: go vet ./...
+      - name: Test
+        working-directory: bind9/manager
+        run: go test -race ./...
+
+  release-metadata:
+    name: Version and changelog
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Check the version has a changelog entry
+        run: |
+          v=$(sed -nE 's/^version:[[:space:]]*"?([^"]+)"?.*/\1/p' bind9/config.yaml)
+          if [ -z "$v" ]; then
+            echo "Could not read the version from bind9/config.yaml" >&2
+            exit 1
+          fi
+          if ! grep -qx "## $v" bind9/CHANGELOG.md; then
+            echo "bind9/CHANGELOG.md has no '## $v' section. The release workflow needs it for the release notes." >&2
+            exit 1
+          fi
+          echo "Version $v has a changelog entry."
