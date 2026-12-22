@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.1
+
+- Fix startup failure when `reverse_v4_prefix` is stored as a string by the
+  Supervisor.
+
 ## 0.1.0
 
 - Initial release.
