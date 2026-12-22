@@ -65,10 +65,11 @@ record:
   prefix size is created, such as `1.168.192.in-addr.arpa` for a /24.
 
 Auto PTRs are removed when their source record or zone is deleted, and empty
-auto reverse zones are removed too. A PTR you add by hand always takes
-precedence. When two A records point to the same IP, the first one wins, and
-the conflict is listed in the UI. **Regenerate PTRs** rebuilds every auto PTR
-from scratch.
+auto reverse zones are removed too. When several names share an IP (for
+example a zone apex and its `ns1`), the apex gets the PTR, otherwise the
+oldest record does. To pick a different name, add a PTR by hand in the reverse
+zone. Manual PTRs always take precedence. **Regenerate PTRs** rebuilds every
+auto PTR from scratch.
 
 ## Cache and TTL overrides
 
