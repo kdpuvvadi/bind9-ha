@@ -101,14 +101,21 @@ func serve(opts config.Options, paths config.Paths) error {
 	svc.OnChange(func() { mon.Collect(ctx) })
 
 	qlog := &querylog.Log{Source: paths.QueryLogFile(), Dir: paths.QueryLog}
+	if opts.DoQ {
+		qlog.Ignore = render.DoQRelay
+	}
 	qlog.SetRetention(svc.QueryLogSettings().RetentionDays)
 	svc.OnChange(func() { qlog.SetRetention(svc.QueryLogSettings().RetentionDays) })
 	go qlog.Run(ctx)
+
+	enc := &encryption{opts: opts, paths: paths, svc: svc, qlog: qlog}
+	go enc.Run(ctx)
 
 	srv := &api.Server{
 		Svc: svc, Supervisor: sup, Static: web.FS(),
 		Cache: cacheCtl, Overrides: engine, RNDC: rndc,
 		Monitor: mon, Context: ctx, Publisher: publisherMode, QueryLog: qlog,
+		Encryption: enc.Status,
 	}
 	addr := os.Getenv("BIND9_LISTEN")
 	if addr == "" {

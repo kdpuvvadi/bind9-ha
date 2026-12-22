@@ -22,6 +22,7 @@ import (
 	"bind9-manager/internal/querylog"
 	"bind9-manager/internal/service"
 	"bind9-manager/internal/supervisor"
+	"bind9-manager/internal/tlscert"
 )
 
 // ingressGateway is the Supervisor's Ingress proxy address.
@@ -38,6 +39,7 @@ type Server struct {
 	Monitor    *monitor.Monitor
 	Publisher  string
 	QueryLog   *querylog.Log
+	Encryption func() tlscert.Status
 	// Context bounds background work started by handlers.
 	Context context.Context
 

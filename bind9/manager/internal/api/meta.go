@@ -6,6 +6,7 @@ import (
 
 	"bind9-manager/internal/ptr"
 	"bind9-manager/internal/service"
+	"bind9-manager/internal/tlscert"
 )
 
 type meta struct {
@@ -16,6 +17,7 @@ type meta struct {
 	Forwarders       []string       `json:"forwarders"`
 	PTRConflicts     []ptr.Conflict `json:"ptr_conflicts"`
 	Publisher        string         `json:"publisher"`
+	Encryption       tlscert.Status `json:"encryption"`
 }
 
 func (s *Server) routeMeta() {
@@ -46,6 +48,9 @@ func (s *Server) getMeta(w http.ResponseWriter, _ *http.Request) {
 		Forwarders:       s.Svc.Opts.Forwarders,
 		PTRConflicts:     s.Svc.PTRReport().Conflicts,
 		Publisher:        s.Publisher,
+	}
+	if s.Encryption != nil {
+		m.Encryption = s.Encryption()
 	}
 	writeJSON(w, http.StatusOK, m)
 }

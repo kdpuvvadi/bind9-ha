@@ -22,6 +22,15 @@ type Info struct {
 	NotAfter time.Time `json:"not_after"`
 }
 
+// Status is what the UI shows about encrypted DNS.
+type Status struct {
+	DoT   bool   `json:"dot"`
+	DoH   bool   `json:"doh"`
+	DoQ   bool   `json:"doq"`
+	Cert  *Info  `json:"cert,omitempty"`
+	Error string `json:"error,omitempty"`
+}
+
 // Sync copies srcCert and srcKey to dstCert and dstKey when their content
 // differs, after checking that they form a valid pair. The key copy is
 // readable by the named group only. It reports whether anything changed.
