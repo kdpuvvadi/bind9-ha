@@ -53,7 +53,7 @@ You can still edit the app options on the **Configuration** tab.
 | `forward_only` | `false` | Only use the forwarders and never fall back to full recursion. |
 | `allow_recursion` | private ranges | Clients allowed to make recursive lookups. |
 | `allow_query` | `any` | Clients allowed to query the server at all. |
-| `dnssec_validation` | `auto` | BIND `dnssec-validation` setting. |
+| `dnssec_validation` | `auto` | BIND `dnssec-validation` setting. `yes` behaves like `auto` (validation with the built-in root key). |
 | `auto_ptr` | `true` | Create PTR records for A and AAAA records. |
 | `auto_reverse_zones` | `true` | Create reverse zones as needed for auto PTRs. |
 | `reverse_v4_prefix` | `24` | Size of auto-created IPv4 reverse zones (8, 16 or 24). |

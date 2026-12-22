@@ -169,8 +169,10 @@ func NamedConf(o config.Options, d *store.Data, p config.Paths) (string, error) 
 		}
 		forwarders = append(forwarders, a.String())
 	}
+	// BIND 9.20 rejects "yes" without a trust-anchors block; "auto"
+	// validates the same way using the built-in root key.
 	dnssec := o.DNSSECValidation
-	if dnssec == "" {
+	if dnssec == "" || dnssec == "yes" {
 		dnssec = "auto"
 	}
 	cd := confData{

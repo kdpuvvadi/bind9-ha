@@ -93,6 +93,18 @@ func TestNamedConfEncrypted(t *testing.T) {
 	}
 }
 
+func TestNamedConfDNSSECYesUsesBuiltInKey(t *testing.T) {
+	o := config.Defaults()
+	o.DNSSECValidation = "yes"
+	out, err := NamedConf(o, &store.Data{}, config.NewPaths("/data"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "dnssec-validation auto;") {
+		t.Fatalf("want dnssec-validation auto:\n%s", out)
+	}
+}
+
 func TestNamedConfRejectsBadInput(t *testing.T) {
 	o := config.Defaults()
 	o.Forwarders = []string{"dns.google"}
