@@ -74,4 +74,62 @@ document.addEventListener("alpine:init", () => {
 
     fmtDuration, fmtBytes, fmtTime, fmtUntil,
   }));
+
+  Alpine.data("zonesPage", () => ({
+    zones: [],
+    loading: true,
+    busy: false,
+    kind: "forward",
+    form: { name: "", cidr: "", primary_ns: "", ns_address: "", admin_email: "", ttl: 3600 },
+
+    init() {
+      this.load();
+      this.$watch("meta", () => this.prefillAddress());
+      this.prefillAddress();
+    },
+
+    prefillAddress() {
+      if (!this.form.ns_address && this.meta.server_addresses && this.meta.server_addresses.length) {
+        this.form.ns_address = this.meta.server_addresses[0];
+      }
+    },
+
+    async load() {
+      try { this.zones = await api("GET", "api/zones"); }
+      catch (e) { this.notify(e.message, "err"); }
+      finally { this.loading = false; }
+    },
+
+    async create() {
+      this.busy = true;
+      const f = this.form;
+      const body = this.kind === "forward"
+        ? { name: f.name, primary_ns: f.primary_ns, ns_address: f.primary_ns && !f.primary_ns.endsWith(f.name) ? "" : f.ns_address, admin_email: f.admin_email, ttl: f.ttl }
+        : { cidr: f.cidr, primary_ns: f.primary_ns, admin_email: f.admin_email, ttl: f.ttl };
+      try {
+        const z = await api("POST", "api/zones", body);
+        this.notify(`Zone ${z.name} created`);
+        this.form = { name: "", cidr: "", primary_ns: "", ns_address: f.ns_address, admin_email: "", ttl: 3600 };
+        await this.load();
+        this.loadMeta();
+      } catch (e) {
+        this.notify(e.message, "err");
+      } finally {
+        this.busy = false;
+      }
+    },
+
+    async remove(z) {
+      const extra = z.kind === "forward" ? " Automatic PTR records for its hosts are removed too." : "";
+      if (!confirm(`Delete zone ${z.name} and all its records?${extra}`)) return;
+      try {
+        await api("DELETE", "api/zones/" + encodeURIComponent(z.name));
+        this.notify(`Zone ${z.name} deleted`);
+        await this.load();
+        this.loadMeta();
+      } catch (e) {
+        this.notify(e.message, "err");
+      }
+    },
+  }));
 });

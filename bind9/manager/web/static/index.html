@@ -19,6 +19,89 @@
   </header>
 
   <main>
+    <template x-if="meta.ptr_conflicts && meta.ptr_conflicts.length && (route === 'zones' || route === 'zone')">
+      <div class="alert">
+        <strong>Some PTR records could not be generated automatically</strong>
+        <ul>
+          <template x-for="c in meta.ptr_conflicts" :key="c.ip + c.hostname">
+            <li><span class="mono" x-text="c.ip"></span> &rarr; <span class="mono" x-text="c.hostname"></span>: <span x-text="c.reason"></span></li>
+          </template>
+        </ul>
+      </div>
+    </template>
+
+    <template x-if="route === 'zones'">
+      <section x-data="zonesPage">
+        <div class="card">
+          <div class="row spread">
+            <h2>Zones</h2>
+            <span class="muted small" x-text="zones.length + ' zones'"></span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Name</th><th>Type</th><th>Records</th><th>Serial</th><th>TTL</th><th></th></tr></thead>
+              <tbody>
+                <template x-for="z in zones" :key="z.name">
+                  <tr>
+                    <td>
+                      <a :href="'#/zone/' + encodeURIComponent(z.name)" class="mono" x-text="z.name"></a>
+                      <span class="badge info" x-show="z.auto" title="Created automatically for PTR records">auto</span>
+                    </td>
+                    <td>
+                      <span x-text="z.kind === 'reverse' ? 'Reverse' : 'Forward'"></span>
+                      <span class="muted small mono" x-show="z.cidr" x-text="z.cidr"></span>
+                    </td>
+                    <td x-text="z.record_count"></td>
+                    <td class="mono" x-text="z.serial"></td>
+                    <td x-text="fmtDuration(z.ttl)"></td>
+                    <td class="actions"><button class="link danger" @click="remove(z)">Delete</button></td>
+                  </tr>
+                </template>
+                <tr x-show="!zones.length && !loading"><td colspan="6" class="muted">No zones yet. Create one below.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="row spread">
+            <h2>Create zone</h2>
+            <div class="row">
+              <label class="check"><input type="radio" value="forward" x-model="kind"> Forward</label>
+              <label class="check"><input type="radio" value="reverse" x-model="kind"> Reverse</label>
+            </div>
+          </div>
+          <form class="grid" @submit.prevent="create">
+            <template x-if="kind === 'forward'">
+              <label class="wide">Zone name<input x-model.trim="form.name" placeholder="home.lan" required></label>
+            </template>
+            <template x-if="kind === 'reverse'">
+              <label class="wide">Network (CIDR)<input x-model.trim="form.cidr" placeholder="192.168.1.0/24" required></label>
+            </template>
+            <label>Primary name server
+              <input x-model.trim="form.primary_ns" :placeholder="kind === 'forward' ? 'ns1.' + (form.name || 'zone') : 'from first forward zone'">
+            </label>
+            <template x-if="kind === 'forward'">
+              <label>Name server IP
+                <input x-model.trim="form.ns_address" :placeholder="meta.server_addresses && meta.server_addresses[0] || '192.168.1.2'">
+              </label>
+            </template>
+            <label>Admin email<input x-model.trim="form.admin_email" type="email" :placeholder="'hostmaster@' + (form.name || 'zone')"></label>
+            <label>Default TTL (s)<input x-model.number="form.ttl" type="number" min="60" max="604800"></label>
+            <button class="primary" :disabled="busy">Create zone</button>
+          </form>
+          <p class="muted small" x-show="kind === 'forward'">
+            If the name server is inside the zone (the default), its IP becomes an A record, which also gets a PTR.
+            Leave the IP empty only when using an external name server.
+          </p>
+          <p class="muted small" x-show="kind === 'reverse'">
+            Reverse zones need a /8, /16 or /24 IPv4 prefix, or an IPv6 prefix that is a multiple of 4.
+            Existing A/AAAA records in that range get PTRs immediately.
+          </p>
+        </div>
+      </section>
+    </template>
+
     <!-- pages -->
   </main>
 
