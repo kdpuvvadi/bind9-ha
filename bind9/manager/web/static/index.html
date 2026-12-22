@@ -487,12 +487,13 @@
         <div class="card" x-data="{ get e() { return meta.encryption || {} }, get host() { const n = (this.e.cert && this.e.cert.names) || []; return n.find(x => !x.startsWith('*.')) || n[0] || 'your-host' } }">
           <h2>Encrypted DNS</h2>
           <div class="alert err" x-show="e.error" x-text="e.error"></div>
-          <div class="table-wrap" x-show="e.dot || e.doh || e.doq">
+          <div class="table-wrap" x-show="e.dot || e.doh || e.doq || e.doh_proxy">
             <table>
               <thead><tr><th>Protocol</th><th>Address</th><th>Port</th></tr></thead>
               <tbody>
                 <tr x-show="e.dot"><td>DNS over TLS</td><td class="mono" x-text="host"></td><td>853/tcp</td></tr>
                 <tr x-show="e.doh"><td>DNS over HTTPS</td><td class="mono" x-text="'https://' + host + '/dns-query'"></td><td>443/tcp, mapped in the Network tab</td></tr>
+                <tr x-show="e.doh_proxy"><td>DNS over HTTP for a reverse proxy</td><td class="mono" x-text="'http://' + (meta.hostname || 'this-app') + ':' + (meta.doh_proxy_port || 8080) + '/dns-query'"></td><td x-text="(meta.doh_proxy_port || 8080) + '/tcp, for the proxy only'"></td></tr>
                 <tr x-show="e.doq"><td>DNS over QUIC</td><td class="mono" x-text="'quic://' + host"></td><td>853/udp</td></tr>
               </tbody>
             </table>
@@ -585,7 +586,7 @@
           </p>
         </div>
 
-        <template x-if="anyEncrypted">
+        <template x-if="enc.dot || enc.doh || enc.doq">
           <div class="card">
             <h2>Encrypted DNS: before you start</h2>
             <div class="alert err" x-show="enc.error">
@@ -648,8 +649,11 @@
           <div class="card">
             <h2>DNS over HTTPS <span class="badge ok">on</span></h2>
             <div class="alert err" x-show="!dohPort">
-              Port 443/tcp has no host port yet, so DoH can't be reached. On the app's Network tab, set a free port for 443/tcp
-              (443 if nothing else on the host uses it, otherwise for example 8443) and restart the app.
+              Port 443/tcp has no host port yet, so DoH can't be reached. On the app's Network tab, set a free port for 443/tcp and restart the app.
+              If Home Assistant or another app already uses 443 (the Network tab then refuses it), either pick another port such as
+              <span class="mono">8443</span>, which clients enter as <span class="mono" x-text="'https://' + host + ':8443/dns-query'"></span>,
+              or turn on <em>DNS over HTTP for a reverse proxy</em> in <a href="settings">Settings</a> and let the proxy on 443 forward
+              <span class="mono">/dns-query</span>.
             </div>
             <table class="kv">
               <tr><th>URL</th><td class="mono" x-text="dohURL"></td></tr>
@@ -668,6 +672,47 @@
             <h3>Test</h3>
             <pre class="cmd mono" x-text="'curl --doh-url ' + dohURL + ' -sI https://home-assistant.io'"></pre>
             <p class="muted small">A response means the lookup went through this server. The browser's own setting only affects that browser.</p>
+          </div>
+        </template>
+
+        <template x-if="enc.doh_proxy">
+          <div class="card">
+            <h2>DNS over HTTPS through a reverse proxy <span class="badge ok">on</span></h2>
+            <p>
+              Your reverse proxy keeps port 443 and its certificate, and forwards <span class="mono">/dns-query</span> to this app at
+              <span class="mono" x-text="proxyTarget + '/dns-query'"></span>. Clients then use
+              <span class="mono">https://YOUR-DOMAIN/dns-query</span>, with the domain the proxy already serves.
+            </p>
+            <h3>NGINX Home Assistant SSL proxy app</h3>
+            <ol class="steps">
+              <li>
+                In the NGINX app's configuration, turn on <span class="mono">customize</span> with
+                <span class="mono">active: true</span> and <span class="mono">default: nginx_proxy_default*.conf</span>.
+              </li>
+              <li>
+                Create <span class="mono">/share/nginx_proxy_default_doh.conf</span> (for example with the File editor or Samba app) containing:
+                <pre class="cmd mono" x-text="nginxSnippet"></pre>
+              </li>
+              <li>Restart the NGINX app.</li>
+            </ol>
+            <h3>Nginx Proxy Manager</h3>
+            <p>
+              Open the proxy host for your domain, add a <em>Custom location</em> <span class="mono">/dns-query</span> with scheme
+              <span class="mono">http</span>, host <span class="mono" x-text="meta.hostname || 'THIS-APP-HOSTNAME'"></span> and port
+              <span class="mono" x-text="meta.doh_proxy_port || 8080"></span>.
+            </p>
+            <h3>A proxy outside Home Assistant</h3>
+            <p class="small">
+              Map port <span class="mono" x-text="(meta.doh_proxy_port || 8080) + '/tcp'"></span> on the app's Network tab, forward to
+              <span class="mono" x-text="ip + ':' + (port((meta.doh_proxy_port || 8080) + '/tcp', null) || (meta.doh_proxy_port || 8080))"></span>,
+              and add the proxy's address to <em>Trusted proxies</em> in <a href="settings">Settings</a>.
+            </p>
+            <h3>Test</h3>
+            <pre class="cmd mono" x-text="'curl --doh-url https://YOUR-DOMAIN/dns-query -sI https://home-assistant.io'"></pre>
+            <p class="muted small">
+              Only the trusted proxies can connect; anything else gets HTTP 403. The query log shows the client address the proxy
+              passes on, with the flag <span class="mono">H</span>.
+            </p>
           </div>
         </template>
 
@@ -884,8 +929,29 @@
                   <div class="setting-control"><input type="checkbox" class="switch" x-model="o.dot"></div>
                 </div>
                 <div class="setting">
-                  <div><div class="setting-label">DNS over HTTPS</div><div class="setting-help">Container port 443/tcp; set a host port on the app's Network tab.</div></div>
+                  <div><div class="setting-label">DNS over HTTPS</div><div class="setting-help">Container port 443/tcp; set a host port on the app's Network tab. If 443 is already taken on the host, use another port such as 8443, or the reverse-proxy option below.</div></div>
                   <div class="setting-control"><input type="checkbox" class="switch" x-model="o.doh"></div>
+                </div>
+                <div class="setting">
+                  <div>
+                    <div class="setting-label">DNS over HTTP for a reverse proxy</div>
+                    <div class="setting-help">
+                      Lets a proxy that already serves HTTPS on 443, such as the NGINX or Nginx Proxy Manager app, pass <span class="mono">/dns-query</span>
+                      to this app on port <span class="mono" x-text="meta.doh_proxy_port || 8080"></span>. The proxy handles TLS, so no certificate is needed here.
+                      Setup steps are on the <a href="guide">Guide</a> page.
+                    </div>
+                  </div>
+                  <div class="setting-control"><input type="checkbox" class="switch" x-model="o.doh_proxy"></div>
+                </div>
+                <div class="setting top" x-show="o.doh_proxy">
+                  <div>
+                    <div class="setting-label">Trusted proxies</div>
+                    <div class="setting-help">
+                      Only these addresses may connect, and they pass the real client address in <span class="mono">X-Real-IP</span> or
+                      <span class="mono">X-Forwarded-For</span>. <span class="mono">172.30.32.0/23</span> is Home Assistant's app network.
+                    </div>
+                  </div>
+                  <div class="setting-control"><textarea class="mono" :value="(o.trusted_proxies || []).join('\n')" @change="o.trusted_proxies = lines($event.target.value)" placeholder="172.30.32.0/23"></textarea></div>
                 </div>
                 <div class="setting">
                   <div><div class="setting-label">DNS over QUIC</div><div class="setting-help">Port 853/udp.</div></div>

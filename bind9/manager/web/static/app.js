@@ -703,7 +703,19 @@ document.addEventListener("alpine:init", () => {
   Alpine.data("guidePage", () => ({
     get ip() { return (this.meta.server_addresses || [])[0] || "HOME-ASSISTANT-IP"; },
     get enc() { return this.meta.encryption || {}; },
-    get anyEncrypted() { return this.enc.dot || this.enc.doh || this.enc.doq; },
+    get anyEncrypted() { return this.enc.dot || this.enc.doh || this.enc.doq || this.enc.doh_proxy; },
+    get proxyTarget() { return `http://${this.meta.hostname || "THIS-APP-HOSTNAME"}:${this.meta.doh_proxy_port || 8080}`; },
+    get nginxSnippet() {
+      return [
+        "location /dns-query {",
+        `    proxy_pass ${this.proxyTarget}/dns-query;`,
+        "    proxy_http_version 1.1;",
+        "    proxy_set_header Host $host;",
+        "    proxy_set_header X-Real-IP $remote_addr;",
+        "    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;",
+        "}",
+      ].join("\n");
+    },
 
     // The name clients must use: the first non-wildcard name on the
     // certificate, or a name under the wildcard.
