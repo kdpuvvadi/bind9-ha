@@ -138,6 +138,25 @@ func TestTailFollowsAppendAndRotation(t *testing.T) {
 	}
 }
 
+func TestTailReadsFileCreatedAfterStart(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "queries.log")
+	l := &Log{Source: src, Dir: filepath.Join(dir, "out"), Poll: 20 * time.Millisecond}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { l.Run(ctx); close(done) }()
+	time.Sleep(60 * time.Millisecond)
+
+	line := fmt.Sprintf("%s client 10.0.0.9#1: query: first.example IN A + (x)\n", time.Now().UTC().Format(time.RFC3339Nano))
+	os.WriteFile(src, []byte(line), 0o644)
+	waitFor(t, func() bool {
+		r, _ := l.Search(Filter{})
+		return len(r.Entries) == 1 && r.Entries[0].Name == "first.example"
+	})
+	cancel()
+	<-done
+}
+
 func waitFor(t *testing.T, cond func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(3 * time.Second)

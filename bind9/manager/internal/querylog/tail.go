@@ -18,18 +18,20 @@ type tailer struct {
 // poll reads every complete line appended since the last call.
 func (t *tailer) poll(emit func(string)) {
 	if t.f == nil {
+		first := !t.started
+		t.started = true
 		f, err := os.Open(t.path)
 		if err != nil {
-			return
+			return // a file created later is read from the start
 		}
-		if !t.started {
+		if first {
 			// Skip what was logged before the manager started.
 			if _, err := f.Seek(0, io.SeekEnd); err != nil {
 				f.Close()
 				return
 			}
 		}
-		t.f, t.started = f, true
+		t.f = f
 	}
 	t.drain(emit)
 
