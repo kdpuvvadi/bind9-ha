@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.2
+
+- Names sharing an IP no longer show a PTR warning. The zone apex now gets
+  the automatic PTR; add a manual PTR to choose another name.
+- Manual PTRs no longer show as conflicts.
+
 ## 0.1.1
 
 - Fix startup failure when `reverse_v4_prefix` is stored as a string by the
