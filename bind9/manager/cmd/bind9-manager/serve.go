@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -14,6 +16,7 @@ import (
 	"bind9-manager/internal/bind"
 	"bind9-manager/internal/cache"
 	"bind9-manager/internal/config"
+	"bind9-manager/internal/forwarder"
 	"bind9-manager/internal/monitor"
 	"bind9-manager/internal/override"
 	"bind9-manager/internal/publish"
@@ -22,6 +25,7 @@ import (
 	"bind9-manager/internal/service"
 	"bind9-manager/internal/store"
 	"bind9-manager/internal/supervisor"
+	"bind9-manager/internal/upstream"
 	"bind9-manager/web"
 )
 
@@ -74,9 +78,27 @@ func serve(opts config.Options, paths config.Paths) error {
 
 	cacheCtl := &cache.Controller{RNDC: rndc, DumpPath: paths.CacheDump(), AfterFlush: engine.RefreshMatching}
 
+	plainUp, encryptedUp := opts.Upstreams()
+	upstreamOpts := forwarder.Options{Bootstrap: opts.Bootstrap()}
+	if len(encryptedUp) > 0 {
+		relay := &forwarder.Proxy{
+			Addr:      net.JoinHostPort(render.UpstreamRelayAddr, strconv.Itoa(render.UpstreamRelayPort)),
+			Upstreams: encryptedUp,
+			Options:   upstreamOpts,
+		}
+		if err := relay.Start(); err != nil {
+			slog.Error("encrypted upstream relay not started; named can't use the DoT, DoH or DoQ upstreams", "err", err)
+		} else {
+			slog.Info("encrypted upstream relay listening", "addr", relay.LocalAddr(), "upstreams", len(encryptedUp))
+			defer relay.Close()
+		}
+	}
+	prober := upstream.NewProber(append(plainUp, encryptedUp...), upstreamOpts)
+	defer prober.Close()
+
 	mon := &monitor.Monitor{
 		StatsURL:    "http://127.0.0.1:8053",
-		Forwarders:  opts.Forwarders,
+		Upstreams:   prober,
 		ForwardOnly: opts.ForwardOnly,
 		Store:       st,
 		Overrides:   engine,

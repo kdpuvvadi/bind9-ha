@@ -56,8 +56,9 @@ You can still edit the app options on the **Configuration** tab.
 
 | Option | Default | Description |
 | --- | --- | --- |
-| `forwarders` | `1.1.1.1`, `9.9.9.9` | Upstream resolvers. If empty, the server resolves from the root servers. |
+| `forwarders` | `1.1.1.1`, `9.9.9.9` | Upstream resolvers: plain IPs or `tls://`, `https://` and `quic://` addresses (see [Encrypted upstreams](#encrypted-upstreams)). If empty, the server resolves from the root servers. |
 | `forward_only` | `false` | Only use the forwarders and never fall back to full recursion. |
+| `bootstrap_dns` | `1.1.1.1`, `9.9.9.9` | Plain DNS servers (IPs) used only to look up encrypted upstreams' hostnames. |
 | `allow_recursion` | private ranges | Clients allowed to make recursive lookups. |
 | `allow_query` | `any` | Clients allowed to query the server at all. |
 | `dnssec_validation` | `auto` | BIND `dnssec-validation` setting. `yes` behaves like `auto` (validation with the built-in root key). |
@@ -73,6 +74,39 @@ You can still edit the app options on the **Configuration** tab.
 | `doq` | `false` | Serve DNS over QUIC on port 853/udp. |
 | `certfile` | `fullchain.pem` | Certificate in Home Assistant's `/ssl` folder. |
 | `keyfile` | `privkey.pem` | Private key in Home Assistant's `/ssl` folder. |
+
+### Encrypted upstreams
+
+Forwarders can be encrypted so your ISP can't see or change your lookups.
+Pick a provider from **Add a provider** on the Settings page (Cloudflare,
+Quad9, Google, AdGuard DNS, Mullvad), or enter an address:
+
+| Protocol | Example |
+| --- | --- |
+| Plain DNS | `1.1.1.1`, `192.168.1.1:5353` |
+| DNS over TLS | `tls://dns.quad9.net`, `tls://9.9.9.9#dns.quad9.net` |
+| DNS over HTTPS | `https://cloudflare-dns.com/dns-query` |
+| DNS over QUIC | `quic://dns.adguard-dns.com` |
+
+`#name` is the name on the server's certificate, for connecting by IP. This
+works for any server, including your own BIND, Unbound or AdGuard Home with
+encryption turned on. Certificates are always verified.
+
+How it works: BIND forwards to a relay inside the app on `127.0.0.1:5300`,
+which sends queries to the encrypted upstreams, starting with the last one
+that answered and falling back to the others. Hostnames such as
+`dns.quad9.net` are looked up through `bootstrap_dns`, never through this
+server itself. The **Status** page checks each upstream over its own
+protocol.
+
+Two things to keep in mind:
+
+- If plain and encrypted forwarders are mixed, BIND uses whichever answers
+  fastest, so some queries go unencrypted. Use only encrypted ones to
+  encrypt everything.
+- With `forward_only` off, BIND resolves from the root servers, unencrypted,
+  when every upstream fails. Turn it on to keep everything encrypted;
+  lookups then fail while the upstreams are unreachable.
 
 Zones, records, cache and query log settings, and TTL overrides are not app
 options. They live in the web UI and are stored in `/data/store.json`, which is included in Home

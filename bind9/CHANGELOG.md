@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.0
+
+- Encrypted forwarders: use DNS over TLS (`tls://`), HTTPS (`https://`) and
+  QUIC (`quic://`) upstreams, with certificate checks. The Settings page has
+  presets for Cloudflare, Quad9, Google, AdGuard DNS and Mullvad, and warns
+  when some queries could still go unencrypted.
+- New `bootstrap_dns` option: plain servers used only to look up encrypted
+  upstreams' hostnames.
+- Plain forwarders can include a port, such as `192.168.1.1:5353`.
+- The Status page checks each upstream over its own protocol and shows it.
+
 ## 0.7.0
 
 - New Guide page with basic setup steps using this server's address. When
