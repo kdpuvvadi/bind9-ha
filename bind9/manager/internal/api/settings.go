@@ -111,7 +111,7 @@ func (s *Server) restart(w http.ResponseWriter, _ *http.Request) {
 // normalize turns nil lists into empty ones so saved and running options
 // compare equal and the UI always gets arrays.
 func normalize(o config.Options) config.Options {
-	for _, l := range []*[]string{&o.Forwarders, &o.AllowQuery, &o.AllowRecursion} {
+	for _, l := range []*[]string{&o.Forwarders, &o.AllowQuery, &o.AllowRecursion, &o.TrustedProxies} {
 		var clean []string
 		for _, v := range *l {
 			if v != "" {

@@ -101,7 +101,7 @@ func serve(opts config.Options, paths config.Paths) error {
 	svc.OnChange(func() { mon.Collect(ctx) })
 
 	qlog := &querylog.Log{Source: paths.QueryLogFile(), Dir: paths.QueryLog}
-	if opts.DoQ {
+	if opts.Relayed() {
 		qlog.Ignore = render.DoQRelay
 	}
 	qlog.SetRetention(svc.QueryLogSettings().RetentionDays)

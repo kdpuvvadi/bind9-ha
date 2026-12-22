@@ -26,12 +26,14 @@ ports:
   853/tcp: 853
   853/udp: 853
   443/tcp: null
+  8080/tcp: null
 ports_description:
   53/udp: DNS (UDP)
   53/tcp: DNS (TCP)
   853/tcp: DNS over TLS
   853/udp: DNS over QUIC
-  443/tcp: DNS over HTTPS (set a free host port to enable)
+  443/tcp: DNS over HTTPS (set a free host port, e.g. 8443, if 443 is taken)
+  8080/tcp: DNS over HTTP for a reverse proxy outside Home Assistant (optional)
 options:
   forwarders:
     - 1.1.1.1
@@ -56,6 +58,9 @@ options:
   dot: false
   doh: false
   doq: false
+  doh_proxy: false
+  trusted_proxies:
+    - 172.30.32.0/23
   certfile: fullchain.pem
   keyfile: privkey.pem
 schema:
@@ -77,5 +82,8 @@ schema:
   dot: bool
   doh: bool
   doq: bool
+  doh_proxy: bool
+  trusted_proxies:
+    - str
   certfile: str
   keyfile: str

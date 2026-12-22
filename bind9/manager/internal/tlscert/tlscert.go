@@ -24,11 +24,13 @@ type Info struct {
 
 // Status is what the UI shows about encrypted DNS.
 type Status struct {
-	DoT   bool   `json:"dot"`
-	DoH   bool   `json:"doh"`
-	DoQ   bool   `json:"doq"`
-	Cert  *Info  `json:"cert,omitempty"`
-	Error string `json:"error,omitempty"`
+	DoT bool `json:"dot"`
+	DoH bool `json:"doh"`
+	DoQ bool `json:"doq"`
+	// DoHProxy is the plain-HTTP DoH listener for a reverse proxy.
+	DoHProxy bool   `json:"doh_proxy"`
+	Cert     *Info  `json:"cert,omitempty"`
+	Error    string `json:"error,omitempty"`
 }
 
 // Sync copies srcCert and srcKey to dstCert and dstKey when their content

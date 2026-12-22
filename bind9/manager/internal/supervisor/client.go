@@ -113,13 +113,24 @@ func (c *Client) Options() (json.RawMessage, error) {
 // Ports returns the host port mapped to each container port, such as
 // "53/udp": 53. A nil value means the port is disabled on the Network tab.
 func (c *Client) Ports() (map[string]*int, error) {
-	var resp envelope[struct {
-		Network map[string]*int `json:"network"`
-	}]
+	info, err := c.Self()
+	return info.Network, err
+}
+
+// SelfInfo is the part of the app's own info the manager uses.
+type SelfInfo struct {
+	// Hostname is how other apps reach this one, such as b6024829-bind9.
+	Hostname string          `json:"hostname"`
+	Network  map[string]*int `json:"network"`
+}
+
+// Self returns this app's info.
+func (c *Client) Self() (SelfInfo, error) {
+	var resp envelope[SelfInfo]
 	if err := c.do(http.MethodGet, "/addons/self/info", nil, &resp); err != nil {
-		return nil, err
+		return SelfInfo{}, err
 	}
-	return resp.Data.Network, nil
+	return resp.Data, nil
 }
 
 // SetOptions replaces the app options. They apply on the next restart.

@@ -13,7 +13,7 @@ func TestPorts(t *testing.T) {
 			http.Error(w, "unexpected request", http.StatusBadRequest)
 			return
 		}
-		_, _ = w.Write([]byte(`{"result":"ok","data":{"network":{"53/udp":53,"853/tcp":8853,"443/tcp":null}}}`))
+		_, _ = w.Write([]byte(`{"result":"ok","data":{"hostname":"b6024829-bind9","network":{"53/udp":53,"853/tcp":8853,"443/tcp":null}}}`))
 	}))
 	defer srv.Close()
 
@@ -27,6 +27,10 @@ func TestPorts(t *testing.T) {
 	}
 	if p, ok := ports["443/tcp"]; !ok || p != nil {
 		t.Errorf("443/tcp should be present and disabled, got %v", p)
+	}
+
+	if info, err := c.Self(); err != nil || info.Hostname != "b6024829-bind9" {
+		t.Errorf("Self = %+v, %v", info, err)
 	}
 
 	var none *Client
