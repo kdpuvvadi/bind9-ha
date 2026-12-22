@@ -94,6 +94,10 @@ func (l *Log) appendLocked(e Entry) {
 	day := e.Time.In(time.Local).Format(dayLayout)
 	if day != l.outDay {
 		l.closeLocked()
+		if err := os.MkdirAll(l.Dir, 0o755); err != nil {
+			slog.Error("query log dir", "err", err)
+			return
+		}
 		f, err := os.OpenFile(filepath.Join(l.Dir, day+".log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
 		if err != nil {
 			slog.Error("open query log", "err", err)

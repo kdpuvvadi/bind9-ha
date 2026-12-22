@@ -16,6 +16,7 @@ import (
 	"bind9-manager/internal/cache"
 	"bind9-manager/internal/monitor"
 	"bind9-manager/internal/override"
+	"bind9-manager/internal/querylog"
 	"bind9-manager/internal/service"
 	"bind9-manager/internal/supervisor"
 )
@@ -33,6 +34,7 @@ type Server struct {
 	RNDC       *bind.RNDC
 	Monitor    *monitor.Monitor
 	Publisher  string
+	QueryLog   *querylog.Log
 	// Context bounds background work started by handlers.
 	Context context.Context
 
@@ -54,6 +56,7 @@ func (s *Server) Handler() http.Handler {
 	s.routeCache()
 	s.routeOverrides()
 	s.routeStatus()
+	s.routeQueryLog()
 	if s.Static != nil {
 		s.mux.Handle("GET /", http.FileServerFS(s.Static))
 	}

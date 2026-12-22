@@ -17,6 +17,7 @@ import (
 	"bind9-manager/internal/monitor"
 	"bind9-manager/internal/override"
 	"bind9-manager/internal/publish"
+	"bind9-manager/internal/querylog"
 	"bind9-manager/internal/render"
 	"bind9-manager/internal/service"
 	"bind9-manager/internal/store"
@@ -98,10 +99,15 @@ func serve(opts config.Options, paths config.Paths) error {
 	go mon.Run(ctx)
 	svc.OnChange(func() { mon.Collect(ctx) })
 
+	qlog := &querylog.Log{Source: paths.QueryLogFile(), Dir: paths.QueryLog}
+	qlog.SetRetention(svc.QueryLogSettings().RetentionDays)
+	svc.OnChange(func() { qlog.SetRetention(svc.QueryLogSettings().RetentionDays) })
+	go qlog.Run(ctx)
+
 	srv := &api.Server{
 		Svc: svc, Supervisor: sup, Static: web.FS(),
 		Cache: cacheCtl, Overrides: engine, RNDC: rndc,
-		Monitor: mon, Context: ctx, Publisher: publisherMode,
+		Monitor: mon, Context: ctx, Publisher: publisherMode, QueryLog: qlog,
 	}
 	addr := os.Getenv("BIND9_LISTEN")
 	if addr == "" {
