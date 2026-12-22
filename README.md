@@ -38,13 +38,20 @@ and reloads fail with a logged error.
 
 ## Releasing
 
+Work happens on a branch and lands through a pull request. The
+[Test workflow](./.github/workflows/test.yaml) runs on every pull request
+(gofmt, `go vet`, `go test -race`, and a check that the version in
+`config.yaml` has a changelog entry). Make it a required check in the branch
+protection rules.
+
 1. Add a `## X.Y.Z` section at the top of
    [`bind9/CHANGELOG.md`](./bind9/CHANGELOG.md).
 2. Set `version: "X.Y.Z"` in [`bind9/config.yaml`](./bind9/config.yaml). Home
    Assistant reads the version from this file.
-3. Push to `main`. The [Release workflow](./.github/workflows/release.yaml)
-   runs the tests, tags the commit `vX.Y.Z`, and publishes a GitHub release
-   with that changelog section as its notes.
+3. Open a pull request. Once the checks pass, merge it. The
+   [Release workflow](./.github/workflows/release.yaml) runs on `main`, tags
+   the commit `vX.Y.Z`, and publishes a GitHub release with that changelog
+   section as its notes.
 
 To publish a release for a tag that already exists, run the workflow manually
 and enter the version.
