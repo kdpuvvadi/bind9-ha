@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.2
+
+- Each page has its own URL in Home Assistant (`/<panel>/queries`,
+  `/<panel>/cache`, `/<panel>/status`, `/<panel>/zones/<zone>`), so
+  refreshing the browser stays on the current page.
+
 ## 0.2.1
 
 - Total queries (and the NXDOMAIN and SERVFAIL rates) now count only DNS
