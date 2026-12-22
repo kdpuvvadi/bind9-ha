@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.0
+
+- Base image moved to Alpine 3.24, which upgrades BIND from 9.18 to 9.20.30.
+
 ## 0.4.2
 
 - The app's Info tab now shows a description and feature list.
