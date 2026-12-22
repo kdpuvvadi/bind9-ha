@@ -562,10 +562,8 @@ document.addEventListener("alpine:init", () => {
     sourceText(s) {
       return { cache: "Cache", local: "Zone on this server", forwarder: "Forwarder", recursion: "Recursion" }[s] || "Unknown";
     },
-    elapsed(us) {
-      if (!us) return "<0.01 ms";
-      return us < 1000 ? (us / 1000).toFixed(2) + " ms" : Math.round(us / 1000) + " ms";
-    },
+    // named's timestamps are millisecond-grained.
+    elapsed(us) { return !us || us < 1000 ? "<1 ms" : Math.round(us / 1000) + " ms"; },
     summary(e) {
       const a = e.answers || [];
       if (!a.length) return "";

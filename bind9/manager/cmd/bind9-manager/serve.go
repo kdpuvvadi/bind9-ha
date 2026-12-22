@@ -88,7 +88,7 @@ func serve(opts config.Options, paths config.Paths) error {
 		Log:           qlog.Append,
 		Relay:         netip.MustParseAddr(render.DoQRelay),
 		UpstreamRelay: netip.AddrPortFrom(netip.MustParseAddr(render.UpstreamRelayAddr), render.UpstreamRelayPort),
-		Delay:         time.Second,
+		Delay:         500 * time.Millisecond,
 	}
 	go func() {
 		if err := tap.Run(ctx, paths.DnstapSocket()); err != nil {

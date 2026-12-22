@@ -269,6 +269,9 @@ func (l *Log) Search(f Filter) (Result, error) {
 			break
 		}
 	}
+	// Entries are written when named answers, so queries that took longer
+	// can land after newer ones.
+	sort.SliceStable(newest, func(i, j int) bool { return newest[i].Time.Before(newest[j].Time) })
 	res := Result{Entries: make([]Entry, 0, f.Limit)}
 	for i := len(newest) - 1; i >= 0 && len(res.Entries) < f.Limit; i-- {
 		res.Entries = append(res.Entries, newest[i])
