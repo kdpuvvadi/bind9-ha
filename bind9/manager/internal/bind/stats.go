@@ -33,6 +33,7 @@ type rawStats struct {
 	ConfigTime  time.Time         `json:"config-time"`
 	CurrentTime time.Time         `json:"current-time"`
 	NSStats     map[string]uint64 `json:"nsstats"`
+	Opcodes     map[string]uint64 `json:"opcodes"`
 	Views       map[string]struct {
 		Resolver struct {
 			Cache      map[string]uint64 `json:"cache"`
@@ -53,7 +54,7 @@ func ParseStats(r io.Reader) (Stats, error) {
 		BootTime:      raw.BootTime,
 		ConfigTime:    raw.ConfigTime,
 		CurrentTime:   raw.CurrentTime,
-		Queries:       ns["Requestv4"] + ns["Requestv6"],
+		Queries:       queryCount(raw),
 		Success:       ns["QrySuccess"],
 		NXDomain:      ns["QryNXDOMAIN"],
 		ServFail:      ns["QrySERVFAIL"],
@@ -70,6 +71,18 @@ func ParseStats(r io.Reader) (Stats, error) {
 		}
 	}
 	return s, nil
+}
+
+// queryCount counts QUERY-opcode requests only. Requestv4/v6 also include
+// the dynamic updates and zone transfers the override engine sends.
+func queryCount(raw rawStats) uint64 {
+	if n, ok := raw.Opcodes["QUERY"]; ok {
+		return n
+	}
+	if n := raw.NSStats["QryUDP"] + raw.NSStats["QryTCP"]; n > 0 {
+		return n
+	}
+	return raw.NSStats["Requestv4"] + raw.NSStats["Requestv6"]
 }
 
 // FetchStats reads the statistics channel at baseURL (e.g.
