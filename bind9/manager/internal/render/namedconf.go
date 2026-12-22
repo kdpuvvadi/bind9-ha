@@ -9,6 +9,7 @@ import (
 	"text/template"
 
 	"bind9-manager/internal/config"
+	"bind9-manager/internal/forwarder"
 	"bind9-manager/internal/store"
 )
 
@@ -44,6 +45,13 @@ type confData struct {
 // DoQRelay is the loopback address the manager's DNS-over-QUIC listener
 // uses to forward queries. It is not 127.0.0.1, so TTL overrides apply.
 const DoQRelay = "127.0.0.2"
+
+// UpstreamRelayAddr and UpstreamRelayPort are where the manager relays
+// queries to DoT, DoH and DoQ upstreams. named lists it as a forwarder.
+const (
+	UpstreamRelayAddr = "127.0.0.1"
+	UpstreamRelayPort = 5300
+)
 
 // DoHSupported reports whether named can serve DNS over HTTPS.
 var DoHSupported = func() bool { return true }
@@ -161,13 +169,24 @@ func NamedConf(o config.Options, d *store.Data, p config.Paths) (string, error) 
 	if err != nil {
 		return "", err
 	}
+	fwds, err := forwarder.ParseAll(o.Forwarders)
+	if err != nil {
+		return "", fmt.Errorf("forwarders: %w", err)
+	}
 	var forwarders []string
-	for _, f := range o.Forwarders {
-		a, err := netip.ParseAddr(strings.TrimSpace(f))
-		if err != nil {
-			return "", fmt.Errorf("forwarders: %q is not an IP address", f)
+	relay := false
+	for _, f := range fwds {
+		switch {
+		case f.Encrypted():
+			relay = true
+		case f.Port != 53:
+			forwarders = append(forwarders, fmt.Sprintf("%s port %d", f.Host, f.Port))
+		default:
+			forwarders = append(forwarders, f.Host)
 		}
-		forwarders = append(forwarders, a.String())
+	}
+	if relay {
+		forwarders = append(forwarders, fmt.Sprintf("%s port %d", UpstreamRelayAddr, UpstreamRelayPort))
 	}
 	// BIND 9.20 rejects "yes" without a trust-anchors block; "auto"
 	// validates the same way using the built-in root key.

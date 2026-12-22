@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/miekg/dns"
+
+	"bind9-manager/internal/forwarder"
 )
 
 func startServer(t *testing.T, rcode int) string {
@@ -28,8 +30,14 @@ func startServer(t *testing.T, rcode int) string {
 func TestProbeAll(t *testing.T) {
 	good := startServer(t, dns.RcodeSuccess)
 	refused := startServer(t, dns.RcodeRefused)
-	res := ProbeAll(context.Background(), []string{good, refused, "127.0.0.1:1"}, 500*time.Millisecond)
-	if !res[0].Up || res[0].Server != good {
+	list, err := forwarder.ParseAll([]string{good, refused, "127.0.0.1:1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := NewProber(list, forwarder.Options{})
+	defer p.Close()
+	res := p.ProbeAll(context.Background(), 500*time.Millisecond)
+	if !res[0].Up || res[0].Server != good || res[0].Protocol != "dns" {
 		t.Fatalf("good: %+v", res[0])
 	}
 	if res[1].Up || res[1].Error == "" {

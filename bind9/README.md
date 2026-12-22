@@ -14,6 +14,8 @@ A BIND9 DNS server for your home network, managed from Home Assistant.
 - Per-hostname TTL overrides for names hosted elsewhere.
 - A live, searchable query log with configurable retention.
 - DNS over TLS, HTTPS and QUIC using Home Assistant's certificate.
+- Encrypted upstreams over TLS, HTTPS or QUIC, with presets for Cloudflare,
+  Quad9, Google, AdGuard DNS and Mullvad.
 - Zone file import and export, plus full backup and restore.
 - Home Assistant sensors and buttons through MQTT, or the REST API as a
   fallback.

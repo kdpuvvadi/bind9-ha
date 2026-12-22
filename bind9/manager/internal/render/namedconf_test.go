@@ -121,6 +121,24 @@ func TestNamedConfDoHProxyAllowsRelay(t *testing.T) {
 	}
 }
 
+func TestNamedConfEncryptedUpstreams(t *testing.T) {
+	o := config.Defaults()
+	o.Forwarders = []string{"192.168.1.1:5353", "https://cloudflare-dns.com/dns-query", "tls://9.9.9.9#dns.quad9.net", "8.8.8.8"}
+	out, err := NamedConf(o, &store.Data{}, config.NewPaths("/data"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "forwarders { 192.168.1.1 port 5353; 8.8.8.8; 127.0.0.1 port 5300; };") {
+		t.Fatalf("forwarders not rendered as expected:\n%s", out)
+	}
+
+	o.Forwarders = []string{"quic://dns.adguard-dns.com"}
+	out, _ = NamedConf(o, &store.Data{}, config.NewPaths("/data"))
+	if !strings.Contains(out, "forwarders { 127.0.0.1 port 5300; };") {
+		t.Fatalf("encrypted-only forwarders should use just the relay:\n%s", out)
+	}
+}
+
 func TestNamedConfRejectsBadInput(t *testing.T) {
 	o := config.Defaults()
 	o.Forwarders = []string{"dns.google"}
