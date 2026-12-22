@@ -556,6 +556,14 @@ document.addEventListener("alpine:init", () => {
       finally { this.busy = false; }
     },
 
+    async resetCounters() {
+      if (!confirm("Reset total queries and the NXDOMAIN, SERVFAIL and cache hit rates?")) return;
+      this.busy = true;
+      try { this.s = await api("POST", "api/status/reset"); this.notify("Counters reset"); }
+      catch (e) { this.notify(e.message, "err"); }
+      finally { this.busy = false; }
+    },
+
     async reload() {
       this.busy = true;
       try { await api("POST", "api/actions/reload"); this.notify("BIND reloaded"); }
