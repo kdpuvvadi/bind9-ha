@@ -422,13 +422,14 @@
     <template x-if="route === 'status'">
       <section x-data="statusPage">
         <div class="card">
-          <div class="row spread">
+          <div class="row spread section-head">
             <h2>
               Server
               <span class="badge" :class="s.running ? 'ok' : 'err'" x-text="s.running ? 'running' : 'not responding'"></span>
             </h2>
             <div class="row">
               <button @click="refresh()" :disabled="busy">Refresh</button>
+              <button @click="resetCounters()" :disabled="busy" :title="'Query counters started ' + fmtTime(s.stats_since)">Reset counters</button>
               <button @click="reload()" :disabled="busy">Reload BIND</button>
               <button @click="regenerate()" :disabled="busy">Regenerate PTRs</button>
             </div>
@@ -440,10 +441,6 @@
             <div class="stat">
               <div class="muted small" :title="'Counted since ' + fmtTime(s.stats_since)">Total queries</div>
               <div class="value" x-text="(s.queries_total || 0).toLocaleString()"></div>
-              <div class="muted small" x-show="s.stats_since && !s.stats_since.startsWith('0001')">
-                since <span x-text="fmtTime(s.stats_since)"></span>
-                &middot; <button class="link" @click="resetCounters()" :disabled="busy">Reset</button>
-              </div>
             </div>
             <div class="stat"><div class="muted small">Queries / second</div><div class="value" x-text="s.queries_per_second ?? 0"></div></div>
             <div class="stat"><div class="muted small">Cache hit ratio</div><div class="value" x-text="(s.cache_hit_ratio ?? 0) + '%'"></div></div>
