@@ -49,6 +49,56 @@ function fmtUntil(ts) {
   return s <= 0 ? "now" : "in " + fmtDuration(s);
 }
 
+// Routing uses real paths under the Ingress base (set by the server in
+// <base href>), mirrored into Home Assistant's address bar so a browser
+// refresh reopens the same page: /<panel>/queries, /<panel>/zones/home.lan.
+const ROUTES = { "": "zones", zones: "zones", cache: "cache", queries: "querylog", status: "status" };
+
+function basePath() {
+  return new URL(document.baseURI).pathname.replace(/\/?$/, "/");
+}
+
+function currentPath() {
+  const p = location.pathname;
+  return p.startsWith(basePath()) ? p.slice(basePath().length).replace(/\/$/, "") : "";
+}
+
+function routeFor(path) {
+  const [first, ...rest] = path.split("/");
+  if (first === "zones" && rest.length) return { route: "zone", param: decodeURIComponent(rest.join("/")) };
+  return { route: Object.hasOwn(ROUTES, first) ? ROUTES[first] : "zones", param: "" };
+}
+
+// The app panel's segment in Home Assistant's URL: <hash>_bind9 or local_bind9,
+// or the slug under /hassio/ingress/.
+function parentPanel() {
+  try {
+    if (window.parent === window) return null;
+    const segs = window.parent.location.pathname.split("/");
+    const i = segs.findIndex(s => /^([a-z0-9]+_)?bind9$/.test(s));
+    return i < 0 ? null : { prefix: segs.slice(0, i + 1).join("/"), rest: segs.slice(i + 1).filter(Boolean).join("/") };
+  } catch {
+    return null; // cross-origin parent
+  }
+}
+
+function initialPath() {
+  const hash = location.hash.replace(/^#\/?/, "");
+  if (hash) return hash.replace(/^querylog\b/, "queries").replace(/^zone\//, "zones/");
+  if (currentPath()) return currentPath();
+  const panel = parentPanel();
+  return panel ? panel.rest : "";
+}
+
+function syncParentURL(path) {
+  const panel = parentPanel();
+  if (!panel) return;
+  const want = panel.prefix + (path ? "/" + path : "");
+  if (window.parent.location.pathname !== want) {
+    window.parent.history.replaceState(window.parent.history.state, "", want + window.parent.location.search);
+  }
+}
+
 document.addEventListener("alpine:init", () => {
   Alpine.data("app", () => ({
     route: "zones",
@@ -57,16 +107,35 @@ document.addEventListener("alpine:init", () => {
     meta: { record_types: [], server_addresses: [], ptr_conflicts: [] },
 
     init() {
-      window.addEventListener("hashchange", () => this.navigate());
+      window.addEventListener("popstate", () => this.navigate());
+      document.addEventListener("click", (e) => this.interceptLink(e));
+      const start = initialPath();
+      if (start !== currentPath()) history.replaceState(null, "", basePath() + start);
       this.navigate();
       this.loadMeta();
     },
 
     navigate() {
-      const hash = location.hash.replace(/^#\/?/, "") || "zones";
-      const [route, ...rest] = hash.split("/");
-      this.route = route;
-      this.param = decodeURIComponent(rest.join("/"));
+      const r = routeFor(currentPath());
+      this.route = r.route;
+      this.param = r.param;
+      syncParentURL(currentPath());
+    },
+
+    go(path) {
+      if (path !== currentPath()) history.pushState(null, "", basePath() + path);
+      this.navigate();
+      window.scrollTo(0, 0);
+    },
+
+    interceptLink(e) {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const a = e.target.closest("a[href]");
+      if (!a || a.target) return;
+      const url = new URL(a.href);
+      if (url.origin !== location.origin || !url.pathname.startsWith(basePath())) return;
+      e.preventDefault();
+      this.go(url.pathname.slice(basePath().length));
     },
 
     async loadMeta() {

@@ -12,10 +12,10 @@
   <header>
     <h1>BIND9 DNS</h1>
     <nav>
-      <a href="#/zones" :class="{active: route === 'zones' || route === 'zone'}">Zones</a>
-      <a href="#/cache" :class="{active: route === 'cache'}">Cache &amp; TTL</a>
-      <a href="#/querylog" :class="{active: route === 'querylog'}">Query log</a>
-      <a href="#/status" :class="{active: route === 'status'}">Status</a>
+      <a href="./" :class="{active: route === 'zones' || route === 'zone'}">Zones</a>
+      <a href="cache" :class="{active: route === 'cache'}">Cache &amp; TTL</a>
+      <a href="queries" :class="{active: route === 'querylog'}">Query log</a>
+      <a href="status" :class="{active: route === 'status'}">Status</a>
     </nav>
   </header>
 
@@ -45,7 +45,7 @@
                 <template x-for="z in zones" :key="z.name">
                   <tr>
                     <td>
-                      <a :href="'#/zone/' + encodeURIComponent(z.name)" class="mono" x-text="z.name"></a>
+                      <a :href="'zones/' + encodeURIComponent(z.name)" class="mono" x-text="z.name"></a>
                       <span class="badge info" x-show="z.auto" title="Created automatically for PTR records">auto</span>
                     </td>
                     <td>
@@ -105,7 +105,7 @@
 
     <template x-if="route === 'zone'">
       <section x-data="zonePage">
-        <p><a href="#/zones">&larr; All zones</a></p>
+        <p><a href="./">&larr; All zones</a></p>
         <template x-if="zone">
           <div>
             <div class="card">
