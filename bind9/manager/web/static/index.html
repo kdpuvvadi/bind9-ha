@@ -209,6 +209,127 @@
       </section>
     </template>
 
+    <template x-if="route === 'cache'">
+      <section x-data="cachePage">
+        <div class="card">
+          <h2>Flush cache</h2>
+          <div class="row">
+            <button class="danger" @click="flushAll()" :disabled="busy">Flush entire cache</button>
+            <span class="muted small">TTL overrides are re-resolved right after a flush.</span>
+          </div>
+          <h3>Flush a name</h3>
+          <form class="row" @submit.prevent="flushName()">
+            <input x-model.trim="flush.name" placeholder="www.example.com" required>
+            <label class="check"><input type="checkbox" x-model="flush.tree"> Include subdomains</label>
+            <button :disabled="busy">Flush</button>
+          </form>
+        </div>
+
+        <div class="card">
+          <h2>TTL overrides</h2>
+          <p class="muted small">
+            Raise short upstream TTLs for specific hostnames. An override is a minimum: answers whose TTL is
+            already higher are left alone. When an override expires the name is looked up again.
+            While active, only A and AAAA answers are served for the hostname; other types (MX, TXT, HTTPS) return no data.
+          </p>
+          <form class="grid" @submit.prevent="addRule()">
+            <label class="wide">Hostname<input x-model.trim="rule.hostname" placeholder="www.example.com" required></label>
+            <label>Minimum TTL (s)<input x-model.number="rule.min_ttl" type="number" min="60" max="86400" required></label>
+            <button class="primary" :disabled="busy">Add override</button>
+          </form>
+          <div class="table-wrap" style="margin-top: 16px">
+            <table>
+              <thead><tr><th>Hostname</th><th>Min TTL</th><th>State</th><th>Upstream TTL</th><th>Served TTL</th><th>Records</th><th>Next refresh</th><th></th></tr></thead>
+              <tbody>
+                <template x-for="o in overrides" :key="o.id">
+                  <tr>
+                    <td class="mono" x-text="o.hostname"></td>
+                    <td>
+                      <template x-if="editId === o.id">
+                        <input type="number" min="60" max="86400" x-model.number="editTTL" style="width: 100px" @keydown.enter="saveTTL(o)">
+                      </template>
+                      <span x-show="editId !== o.id" x-text="fmtDuration(o.min_ttl)"></span>
+                    </td>
+                    <td>
+                      <span class="badge" :class="stateClass(o.state)" x-text="o.state" :title="o.error || ''"></span>
+                      <div class="small" style="color: var(--danger)" x-show="o.error" x-text="o.error"></div>
+                    </td>
+                    <td x-text="o.last_resolved && !o.last_resolved.startsWith('0001') ? fmtDuration(o.upstream_ttl) : '-'"></td>
+                    <td x-text="o.effective_ttl ? fmtDuration(o.effective_ttl) : '-'"></td>
+                    <td class="mono small"><template x-for="r in o.records"><div x-text="r"></div></template></td>
+                    <td class="small" x-text="fmtUntil(o.next_refresh)"></td>
+                    <td class="actions">
+                      <template x-if="editId === o.id">
+                        <span><button class="link" @click="saveTTL(o)">Save</button><button class="link" @click="editId = null">Cancel</button></span>
+                      </template>
+                      <template x-if="editId !== o.id">
+                        <span>
+                          <button class="link" @click="refresh(o)" :disabled="!o.enabled">Refresh</button>
+                          <button class="link" @click="editId = o.id; editTTL = o.min_ttl">Edit</button>
+                          <button class="link" @click="toggle(o)" x-text="o.enabled ? 'Disable' : 'Enable'"></button>
+                          <button class="link danger" @click="removeRule(o)">Delete</button>
+                        </span>
+                      </template>
+                    </td>
+                  </tr>
+                </template>
+                <tr x-show="!overrides.length"><td colspan="8" class="muted">No overrides.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Global cache settings</h2>
+          <form class="grid" @submit.prevent="saveSettings()">
+            <label>Minimum cache TTL (s, max 90)<input x-model.number="settings.min_cache_ttl" type="number" min="0" max="90"></label>
+            <label>Maximum cache TTL (s)<input x-model.number="settings.max_cache_ttl" type="number" min="0"></label>
+            <label>Minimum negative TTL (s, max 90)<input x-model.number="settings.min_ncache_ttl" type="number" min="0" max="90"></label>
+            <label>Maximum negative TTL (s)<input x-model.number="settings.max_ncache_ttl" type="number" min="0" max="604800"></label>
+            <label>Cache size<input x-model.trim="settings.max_cache_size" placeholder="90%, 512m, unlimited"></label>
+            <label class="check"><input type="checkbox" x-model="settings.serve_stale"> Serve stale answers when upstream is down</label>
+            <label x-show="settings.serve_stale">Keep stale answers for (s)<input x-model.number="settings.max_stale_ttl" type="number" min="0"></label>
+            <button class="primary" :disabled="busy">Save settings</button>
+          </form>
+          <p class="muted small">
+            BIND caps the global minimum TTL at 90 seconds. Use TTL overrides above for longer minimums on specific hostnames.
+          </p>
+        </div>
+
+        <div class="card">
+          <h2>Search cache</h2>
+          <form class="row" @submit.prevent="search()">
+            <input x-model.trim="query" placeholder="Part of a name, e.g. google">
+            <button :disabled="busy">Search</button>
+            <span class="muted small" x-show="results" x-text="results && ('Cache dumped ' + fmtTime(results.dumped_at))"></span>
+          </form>
+          <template x-if="results">
+            <div class="table-wrap" style="margin-top: 12px">
+              <table>
+                <thead><tr><th>Name</th><th>Type</th><th>Data</th><th>Remaining TTL</th></tr></thead>
+                <tbody>
+                  <template x-for="(e, i) in results.entries" :key="i">
+                    <tr>
+                      <td class="mono" x-text="e.name"></td>
+                      <td>
+                        <span class="badge" x-text="e.type"></span>
+                        <span class="badge warn" x-show="e.negative">negative</span>
+                        <span class="badge warn" x-show="e.stale">stale</span>
+                      </td>
+                      <td class="mono small" x-text="e.data"></td>
+                      <td x-text="fmtDuration(e.ttl)"></td>
+                    </tr>
+                  </template>
+                  <tr x-show="!results.entries.length"><td colspan="4" class="muted">No cached entries match.</td></tr>
+                </tbody>
+              </table>
+              <p class="muted small" x-show="results.truncated">Showing the first matches only; refine the search.</p>
+            </div>
+          </template>
+        </div>
+      </section>
+    </template>
+
     <!-- pages -->
   </main>
 

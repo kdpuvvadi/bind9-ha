@@ -256,4 +256,103 @@ document.addEventListener("alpine:init", () => {
       try { this.file = await api("GET", this.url("/file")); } catch (e) { this.notify(e.message, "err"); }
     },
   }));
+
+  Alpine.data("cachePage", () => ({
+    busy: false,
+    settings: {},
+    overrides: [],
+    rule: { hostname: "", min_ttl: 3600 },
+    editId: null,
+    editTTL: 0,
+    flush: { name: "", tree: false },
+    query: "",
+    results: null,
+
+    init() {
+      this.loadSettings();
+      this.loadOverrides();
+      this._poll = setInterval(() => this.loadOverrides(), 10000);
+    },
+
+    destroy() { clearInterval(this._poll); },
+
+    async run(fn, okMsg) {
+      this.busy = true;
+      try {
+        const out = await fn();
+        if (okMsg) this.notify(okMsg);
+        return out;
+      } catch (e) {
+        this.notify(e.message, "err");
+      } finally {
+        this.busy = false;
+      }
+    },
+
+    async loadSettings() {
+      try { this.settings = await api("GET", "api/cache/settings"); } catch (e) { this.notify(e.message, "err"); }
+    },
+
+    async loadOverrides() {
+      try { this.overrides = await api("GET", "api/overrides"); } catch (e) { /* keep last list */ }
+    },
+
+    stateClass(s) {
+      return { override: "ok", passthrough: "info", stale: "warn", error: "err", pending: "", disabled: "" }[s] || "";
+    },
+
+    async saveSettings() {
+      const out = await this.run(() => api("PUT", "api/cache/settings", this.settings), "Cache settings applied");
+      if (out) this.settings = out;
+    },
+
+    async flushAll() {
+      if (!confirm("Flush the entire DNS cache?")) return;
+      await this.run(() => api("POST", "api/cache/flush", {}), "Cache flushed");
+      this.results = null;
+      setTimeout(() => this.loadOverrides(), 1500);
+    },
+
+    async flushName() {
+      const what = this.flush.tree ? `${this.flush.name} and its subdomains` : this.flush.name;
+      await this.run(() => api("POST", "api/cache/flush", this.flush), `Flushed ${what}`);
+      setTimeout(() => this.loadOverrides(), 1500);
+    },
+
+    async addRule() {
+      const out = await this.run(() => api("POST", "api/overrides", this.rule), `Override added for ${this.rule.hostname}`);
+      if (out) {
+        this.rule = { hostname: "", min_ttl: this.rule.min_ttl };
+        await this.loadOverrides();
+        setTimeout(() => this.loadOverrides(), 1500);
+      }
+    },
+
+    async saveTTL(o) {
+      const out = await this.run(() => api("PUT", "api/overrides/" + o.id, { min_ttl: this.editTTL }), "Override updated");
+      if (out) { this.editId = null; await this.loadOverrides(); }
+    },
+
+    async toggle(o) {
+      await this.run(() => api("PUT", "api/overrides/" + o.id, { enabled: !o.enabled }), o.enabled ? "Override disabled" : "Override enabled");
+      await this.loadOverrides();
+    },
+
+    async refresh(o) {
+      const st = await this.run(() => api("POST", "api/overrides/" + o.id + "/refresh"), `Refreshed ${o.hostname}`);
+      if (st) await this.loadOverrides();
+    },
+
+    async removeRule(o) {
+      if (!confirm(`Delete the TTL override for ${o.hostname}?`)) return;
+      await this.run(() => api("DELETE", "api/overrides/" + o.id), "Override deleted");
+      await this.loadOverrides();
+    },
+
+    async search() {
+      const q = encodeURIComponent(this.query);
+      const out = await this.run(() => api("GET", "api/cache/search?q=" + q));
+      if (out) this.results = out;
+    },
+  }));
 });
