@@ -1,6 +1,6 @@
 // Paths are relative so the UI works behind the Ingress path prefix.
 async function api(method, path, body) {
-  const opts = { method, headers: {} };
+  const opts = { method, headers: {}, cache: "no-store" };
   if (body !== undefined) {
     opts.headers["Content-Type"] = "application/json";
     opts.body = JSON.stringify(body);
@@ -446,13 +446,24 @@ document.addEventListener("alpine:init", () => {
     types: ["A", "AAAA", "CNAME", "MX", "TXT", "PTR", "SRV", "NS", "SOA", "HTTPS", "SVCB", "ANY"],
     settings: {},
 
+    updated: null,
+    paged: false,
+    polling: false,
+
     init() {
       this.load();
       this.loadSettings();
-      this._poll = setInterval(() => { if (this.live) this.poll(); }, 5000);
+      this._poll = setInterval(() => {
+        if (this.live && !document.hidden) this.poll();
+      }, 3000);
+      this._onVisible = () => { if (this.live && !document.hidden) this.poll(); };
+      document.addEventListener("visibilitychange", this._onVisible);
     },
 
-    destroy() { clearInterval(this._poll); },
+    destroy() {
+      clearInterval(this._poll);
+      document.removeEventListener("visibilitychange", this._onVisible);
+    },
 
     query(extra = {}) {
       const p = new URLSearchParams({ limit: "200", ...extra });
@@ -468,6 +479,8 @@ document.addEventListener("alpine:init", () => {
         const res = await api("GET", this.query());
         this.entries = res.entries;
         this.more = res.more;
+        this.paged = false;
+        this.updated = new Date();
       } catch (e) {
         this.notify(e.message, "err");
       } finally {
@@ -475,16 +488,29 @@ document.addEventListener("alpine:init", () => {
       }
     },
 
-    // Prepends entries newer than the top row, keeping any older pages loaded.
+    // Replaces the first page; when older pages are loaded, prepends only the
+    // rows above the current top row (matched by content, not by time).
     async poll() {
-      if (this.busy) return;
+      if (this.polling) return;
+      this.polling = true;
       try {
         const res = await api("GET", this.query());
-        if (!this.entries.length) { this.entries = res.entries; this.more = res.more; return; }
-        const top = new Date(this.entries[0].time);
-        const fresh = res.entries.filter(e => new Date(e.time) > top);
-        if (fresh.length) this.entries = fresh.concat(this.entries).slice(0, 5000);
-      } catch (e) { /* keep last list */ }
+        if (!this.paged || !this.entries.length) {
+          this.entries = res.entries;
+          this.more = res.more;
+        } else {
+          const key = e => e.time + "|" + e.client + "|" + e.name + "|" + e.type;
+          const top = key(this.entries[0]);
+          const i = res.entries.findIndex(e => key(e) === top);
+          const fresh = i < 0 ? res.entries : res.entries.slice(0, i);
+          if (fresh.length) this.entries = fresh.concat(this.entries).slice(0, 5000);
+        }
+        this.updated = new Date();
+      } catch (e) {
+        /* keep last list */
+      } finally {
+        this.polling = false;
+      }
     },
 
     async older() {
@@ -494,6 +520,7 @@ document.addEventListener("alpine:init", () => {
         const res = await api("GET", this.query({ before: this.entries[this.entries.length - 1].time }));
         this.entries = this.entries.concat(res.entries);
         this.more = res.more;
+        this.paged = true;
       } catch (e) {
         this.notify(e.message, "err");
       } finally {

@@ -340,6 +340,7 @@
               <span class="badge warn" x-show="settings.enabled === false">logging off</span>
             </h2>
             <div class="row">
+              <span class="muted small" x-show="updated" x-text="'Updated ' + (updated ? updated.toLocaleTimeString() : '')"></span>
               <label class="check"><input type="checkbox" x-model="live"> Live</label>
               <button @click="load()" :disabled="busy">Refresh</button>
             </div>
