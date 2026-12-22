@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.0
+
+- Export any zone as a BIND zone file, and import zone files from this app or
+  another DNS server, either as a new zone or merged into or replacing an
+  existing one. Unsupported records are skipped and listed.
+- Settings > Backup & restore: download one JSON backup of all zones, records
+  and settings, and restore it, optionally including the app settings.
+
 ## 0.5.0
 
 - Base image moved to Alpine 3.24, which upgrades BIND from 9.18 to 9.20.30.
