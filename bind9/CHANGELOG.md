@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.2
+
+- The app's Info tab now shows a description and feature list.
+- `dnssec_validation: yes` now renders as `auto`, which validates the same
+  way with the built-in root key. BIND 9.20 rejects `yes` without a
+  `trust-anchors` block, so this is needed before moving to 9.20.
+
 ## 0.4.1
 
 - Settings page uses one consistent layout: every setting is a row with its
