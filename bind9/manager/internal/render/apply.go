@@ -29,6 +29,9 @@ func Write(o config.Options, d *store.Data, p config.Paths, v Validator) error {
 	if err != nil {
 		return err
 	}
+	if err := EnsureRPZFile(p.RPZFile()); err != nil {
+		return err
+	}
 	files := map[string]string{p.Conf: conf}
 	for _, z := range d.Zones {
 		files[p.ZoneFile(z.Name)] = ZoneFile(z)

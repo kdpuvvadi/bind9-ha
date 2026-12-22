@@ -20,6 +20,9 @@ type confZone struct {
 
 type confData struct {
 	RNDCKey        string
+	ManagerKey     string
+	RPZZone        string
+	RPZFile        string
 	Directory      string
 	DumpFile       string
 	AllowQuery     []string
@@ -33,6 +36,7 @@ type confData struct {
 
 var confTmpl = template.Must(template.New("named.conf").Parse(`// Managed by bind9-manager. Manual edits are overwritten.
 include "{{.RNDCKey}}";
+include "{{.ManagerKey}}";
 
 controls {
 	inet 127.0.0.1 port 953 allow { 127.0.0.1; } keys { "rndc-key"; };
@@ -73,9 +77,21 @@ options {
 	stale-cache-enable no;
 	stale-answer-enable no;
 {{- end}}
+	response-policy { zone "{{.RPZZone}}"; } break-dnssec yes;
 	version none;
 	hostname none;
 	server-id none;
+};
+
+// Per-hostname TTL overrides, maintained by bind9-manager via TSIG-signed
+// dynamic updates. Queries from localhost bypass it (rpz-client-ip passthru).
+zone "{{.RPZZone}}" {
+	type primary;
+	file "{{.RPZFile}}";
+	allow-update { key "manager-key"; };
+	allow-transfer { key "manager-key"; };
+	allow-query { localhost; };
+	notify no;
 };
 {{range .Zones}}
 zone "{{.Name}}" {
@@ -109,6 +125,9 @@ func NamedConf(o config.Options, d *store.Data, p config.Paths) (string, error) 
 	}
 	cd := confData{
 		RNDCKey:        slash(p.RNDCKey()),
+		ManagerKey:     slash(p.ManagerKey()),
+		RPZZone:        RPZZone,
+		RPZFile:        slash(p.RPZFile()),
 		Directory:      slash(p.Cache),
 		DumpFile:       slash(p.CacheDump()),
 		AllowQuery:     query,

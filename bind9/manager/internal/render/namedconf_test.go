@@ -25,6 +25,9 @@ func TestNamedConf(t *testing.T) {
 		"dnssec-validation auto;",
 		`zone "example.com" {`,
 		`file "/data/bind/zones/example.com.zone";`,
+		`include "/data/bind/keys/manager.key";`,
+		`response-policy { zone "ttl-override.rpz"; } break-dnssec yes;`,
+		`allow-update { key "manager-key"; };`,
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in:\n%s", want, out)

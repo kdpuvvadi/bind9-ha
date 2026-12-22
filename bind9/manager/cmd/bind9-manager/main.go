@@ -46,6 +46,9 @@ func initBind(opts config.Options, paths config.Paths) error {
 	if _, err := bind.EnsureKey(paths.RNDCKey(), "rndc-key"); err != nil {
 		return err
 	}
+	if _, err := bind.EnsureKey(paths.ManagerKey(), "manager-key"); err != nil {
+		return err
+	}
 	st, err := store.Open(paths.Store)
 	if err != nil {
 		return err

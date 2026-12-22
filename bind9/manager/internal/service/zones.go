@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"bind9-manager/internal/ptr"
+	"bind9-manager/internal/render"
 	"bind9-manager/internal/store"
 )
 
@@ -78,6 +79,9 @@ func buildZone(d *store.Data, req ZoneRequest) (*store.Zone, error) {
 	}
 	if !store.ValidHostname(name) || strings.Contains(name, "*") {
 		return nil, invalid("%q is not a valid zone name", name)
+	}
+	if name == render.RPZZone || strings.HasSuffix(name, ".rpz") {
+		return nil, invalid("%s is reserved", name)
 	}
 	if existing := d.FindZone(name); existing != nil && !existing.Auto {
 		return nil, invalid("zone %s already exists", name)
