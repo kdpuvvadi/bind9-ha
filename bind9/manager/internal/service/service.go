@@ -29,9 +29,10 @@ type Service struct {
 	RNDC    Reloader
 	Now     func() time.Time
 
-	mu        sync.Mutex
-	report    ptr.Report
-	listeners []func()
+	mu                sync.Mutex
+	report            ptr.Report
+	listeners         []func()
+	overrideListeners []func([]*store.Override)
 }
 
 // New builds a Service.
