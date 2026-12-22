@@ -4,8 +4,6 @@ import (
 	"net/netip"
 	"strings"
 
-	"github.com/miekg/dns"
-
 	"bind9-manager/internal/ptr"
 	"bind9-manager/internal/store"
 )
@@ -78,7 +76,7 @@ func buildZone(d *store.Data, req ZoneRequest) (*store.Zone, error) {
 	if name == "" {
 		return nil, invalid("zone name is required")
 	}
-	if _, ok := dns.IsDomainName(name); !ok || strings.Contains(name, "*") {
+	if !store.ValidHostname(name) || strings.Contains(name, "*") {
 		return nil, invalid("%q is not a valid zone name", name)
 	}
 	if existing := d.FindZone(name); existing != nil && !existing.Auto {
@@ -123,7 +121,7 @@ func buildZone(d *store.Data, req ZoneRequest) (*store.Zone, error) {
 	if !strings.Contains(email, "@") {
 		return nil, invalid("admin email must look like user@example.com")
 	}
-	if _, ok := dns.IsDomainName(primary); !ok {
+	if !store.ValidHostname(primary) || strings.Contains(primary, "*") {
 		return nil, invalid("%q is not a valid name server", primary)
 	}
 	inZone := primary == name || strings.HasSuffix(primary, "."+name)
@@ -182,7 +180,7 @@ func (s *Service) UpdateZone(name string, req ZoneRequest) error {
 			z.TTL = req.TTL
 		}
 		if p := store.Canonical(req.PrimaryNS); p != "" {
-			if _, ok := dns.IsDomainName(p); !ok {
+			if !store.ValidHostname(p) || strings.Contains(p, "*") {
 				return invalid("%q is not a valid name server", p)
 			}
 			z.SOA.PrimaryNS = p

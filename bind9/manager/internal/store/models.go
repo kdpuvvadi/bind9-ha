@@ -5,6 +5,7 @@ package store
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -107,6 +108,19 @@ func Fqdn(name string) string {
 		name += "."
 	}
 	return name
+}
+
+var hostnameRe = regexp.MustCompile(`^(\*\.)?([a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?\.)*[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?\.?$`)
+
+// ValidHostname reports whether name is a syntactically valid DNS name made
+// of letters, digits, hyphens and underscores, optionally with a leading
+// wildcard label.
+func ValidHostname(name string) bool {
+	name = strings.ToLower(name)
+	if name == "*" {
+		return true
+	}
+	return len(name) > 0 && len(name) <= 253 && hostnameRe.MatchString(name)
 }
 
 // Canonical lowercases name and strips the trailing dot.

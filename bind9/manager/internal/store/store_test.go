@@ -45,6 +45,19 @@ func TestZoneForPicksMostSpecific(t *testing.T) {
 	}
 }
 
+func TestValidHostname(t *testing.T) {
+	for _, ok := range []string{"example.com", "Example.COM.", "_sip._tcp.home.lan", "*.lab.home.lan", "lan", "1.168.192.in-addr.arpa"} {
+		if !ValidHostname(ok) {
+			t.Errorf("%q should be valid", ok)
+		}
+	}
+	for _, bad := range []string{"", "bad name", "bad!.com", "-x.com", "a..b", "x.*.com", "."} {
+		if ValidHostname(bad) {
+			t.Errorf("%q should be invalid", bad)
+		}
+	}
+}
+
 func TestRecordFQDN(t *testing.T) {
 	z := &Zone{Name: "example.com"}
 	cases := map[string]string{"@": "example.com.", "NAS": "nas.example.com.", "x.example.com.": "x.example.com."}

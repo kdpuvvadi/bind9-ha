@@ -47,7 +47,7 @@ func normalizeRecord(z *store.Zone, r *store.Record) error {
 		return invalid("value is required")
 	}
 	if r.Name != "@" {
-		if _, ok := dns.IsDomainName(r.Name); !ok {
+		if !store.ValidHostname(r.Name) {
 			return invalid("%q is not a valid name", r.Name)
 		}
 		if strings.HasSuffix(r.Name, ".") && store.Canonical(r.Name) != z.Name && !strings.HasSuffix(store.Canonical(r.Name), "."+z.Name) {
