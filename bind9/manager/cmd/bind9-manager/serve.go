@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/signal"
 	"strconv"
@@ -21,6 +22,7 @@ import (
 	"bind9-manager/internal/override"
 	"bind9-manager/internal/publish"
 	"bind9-manager/internal/querylog"
+	"bind9-manager/internal/querytap"
 	"bind9-manager/internal/render"
 	"bind9-manager/internal/service"
 	"bind9-manager/internal/store"
@@ -78,6 +80,22 @@ func serve(opts config.Options, paths config.Paths) error {
 
 	cacheCtl := &cache.Controller{RNDC: rndc, DumpPath: paths.CacheDump(), AfterFlush: engine.RefreshMatching}
 
+	qlog := &querylog.Log{Dir: paths.QueryLog}
+	qlog.SetRetention(svc.QueryLogSettings().RetentionDays)
+	svc.OnChange(func() { qlog.SetRetention(svc.QueryLogSettings().RetentionDays) })
+	go qlog.Run(ctx)
+	tap := &querytap.Collector{
+		Log:           qlog.Append,
+		Relay:         netip.MustParseAddr(render.DoQRelay),
+		UpstreamRelay: netip.AddrPortFrom(netip.MustParseAddr(render.UpstreamRelayAddr), render.UpstreamRelayPort),
+		Delay:         time.Second,
+	}
+	go func() {
+		if err := tap.Run(ctx, paths.DnstapSocket()); err != nil {
+			slog.Error("query log socket not started; the query log stays empty", "err", err)
+		}
+	}()
+
 	plainUp, encryptedUp := opts.Upstreams()
 	upstreamOpts := forwarder.Options{Bootstrap: opts.Bootstrap()}
 	if len(encryptedUp) > 0 {
@@ -85,6 +103,7 @@ func serve(opts config.Options, paths config.Paths) error {
 			Addr:      net.JoinHostPort(render.UpstreamRelayAddr, strconv.Itoa(render.UpstreamRelayPort)),
 			Upstreams: encryptedUp,
 			Options:   upstreamOpts,
+			OnAnswer:  tap.Answered,
 		}
 		if err := relay.Start(); err != nil {
 			slog.Error("encrypted upstream relay not started; named can't use the DoT, DoH or DoQ upstreams", "err", err)
@@ -122,15 +141,7 @@ func serve(opts config.Options, paths config.Paths) error {
 	go mon.Run(ctx)
 	svc.OnChange(func() { mon.Collect(ctx) })
 
-	qlog := &querylog.Log{Source: paths.QueryLogFile(), Dir: paths.QueryLog}
-	if opts.Relayed() {
-		qlog.Ignore = render.DoQRelay
-	}
-	qlog.SetRetention(svc.QueryLogSettings().RetentionDays)
-	svc.OnChange(func() { qlog.SetRetention(svc.QueryLogSettings().RetentionDays) })
-	go qlog.Run(ctx)
-
-	enc := &encryption{opts: opts, paths: paths, svc: svc, qlog: qlog}
+	enc := &encryption{opts: opts, paths: paths, svc: svc, qlog: qlog, tap: tap}
 	go enc.Run(ctx)
 
 	srv := &api.Server{

@@ -37,10 +37,14 @@ type Server struct {
 	KeyFile        string
 	AllowQuery     acl.List
 	AllowRecursion acl.List
-	// Log, if set, records each query with the real client address.
-	Log func(querylog.Entry)
-	// Flag marks the transport in the query log; the default is "Q".
-	Flag    string
+	// Protocol names the transport in the query log; the default is "doq".
+	Protocol string
+	// Tag, if set, gets the local address and message ID of each query
+	// sent to named, so the query log can show the real client.
+	Tag func(local netip.AddrPort, id uint16, client netip.Addr)
+	// Log, if set, records queries answered without named: refused by the
+	// ACLs, or failed because named didn't answer.
+	Log     func(querylog.Entry)
 	Timeout time.Duration
 
 	ln    *quic.Listener
@@ -134,55 +138,82 @@ func (s *Server) serveStream(conn *quic.Conn, st *quic.Stream, client netip.Addr
 	_, _ = st.Write(msg)
 }
 
-// Resolve logs req, applies AllowQuery and AllowRecursion for client and
-// forwards it to named. Other listeners that relay to named use it too.
-func (s *Server) Resolve(req *dns.Msg, client netip.Addr) *dns.Msg {
-	q := req.Question[0]
-	if s.Log != nil {
-		flag := s.Flag
-		if flag == "" {
-			flag = "Q"
-		}
-		flags := "-" + flag
-		if req.RecursionDesired {
-			flags = "+" + flag
-		}
-		s.Log(querylog.Entry{
-			Time:   time.Now().UTC(),
-			Client: client.String(),
-			Name:   strings.TrimSuffix(q.Name, "."),
-			Type:   dns.TypeToString[q.Qtype],
-			Flags:  flags,
-		})
+func (s *Server) protocol() string {
+	if s.Protocol != "" {
+		return s.Protocol
 	}
+	return "doq"
+}
+
+// Resolve applies AllowQuery and AllowRecursion for client and forwards req
+// to named. Other listeners that relay to named use it too.
+func (s *Server) Resolve(req *dns.Msg, client netip.Addr) *dns.Msg {
+	start := time.Now()
 	if !s.AllowQuery.Allows(client) {
-		return reply(req, dns.RcodeRefused)
+		return s.answerHere(req, client, dns.RcodeRefused, start)
 	}
 	fwd := req.Copy()
 	if !s.AllowRecursion.Allows(client) {
 		fwd.RecursionDesired = false
 	}
-	resp, err := s.exchange(fwd)
+	resp, err := s.exchange(fwd, client)
 	if err != nil {
-		slog.Debug("doq relay", "name", q.Name, "err", err)
-		return reply(req, dns.RcodeServerFailure)
+		slog.Debug("doq relay", "name", req.Question[0].Name, "err", err)
+		return s.answerHere(req, client, dns.RcodeServerFailure, start)
 	}
 	resp.Id = req.Id
 	resp.RecursionDesired = req.RecursionDesired
 	return resp
 }
 
-func (s *Server) exchange(m *dns.Msg) (*dns.Msg, error) {
+// answerHere replies with rcode without asking named, and logs it since
+// named's dnstap stream won't include it.
+func (s *Server) answerHere(req *dns.Msg, client netip.Addr, rcode int, start time.Time) *dns.Msg {
+	if s.Log != nil {
+		q := req.Question[0]
+		flags := "-"
+		if req.RecursionDesired {
+			flags = "+"
+		}
+		s.Log(querylog.Entry{
+			Time:      start.UTC(),
+			Client:    client.String(),
+			Name:      strings.TrimSuffix(q.Name, "."),
+			Type:      dns.TypeToString[q.Qtype],
+			Flags:     flags,
+			Protocol:  s.protocol(),
+			Rcode:     dns.RcodeToString[rcode],
+			ElapsedUS: time.Since(start).Microseconds(),
+		})
+	}
+	return reply(req, rcode)
+}
+
+func (s *Server) exchange(m *dns.Msg, client netip.Addr) (*dns.Msg, error) {
 	relay := net.ParseIP(s.Relay)
 	udp := &dns.Client{Net: "udp", Timeout: s.timeout(), UDPSize: dns.MaxMsgSize,
 		Dialer: &net.Dialer{Timeout: s.timeout(), LocalAddr: &net.UDPAddr{IP: relay}}}
-	resp, _, err := udp.Exchange(m, s.Upstream)
+	resp, err := s.exchangeVia(udp, m, client)
 	if err == nil && !resp.Truncated {
 		return resp, nil
 	}
 	tcp := &dns.Client{Net: "tcp", Timeout: s.timeout(),
 		Dialer: &net.Dialer{Timeout: s.timeout(), LocalAddr: &net.TCPAddr{IP: relay}}}
-	resp, _, err = tcp.Exchange(m, s.Upstream)
+	return s.exchangeVia(tcp, m, client)
+}
+
+func (s *Server) exchangeVia(c *dns.Client, m *dns.Msg, client netip.Addr) (*dns.Msg, error) {
+	conn, err := c.Dial(s.Upstream)
+	if err != nil {
+		return nil, err
+	}
+	defer conn.Close()
+	if s.Tag != nil {
+		if local, err := netip.ParseAddrPort(conn.LocalAddr().String()); err == nil {
+			s.Tag(local, m.Id, client)
+		}
+	}
+	resp, _, err := c.ExchangeWithConn(m, conn)
 	return resp, err
 }
 

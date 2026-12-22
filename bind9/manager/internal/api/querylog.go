@@ -56,7 +56,7 @@ func (s *Server) searchQueryLog(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
-	f := querylog.Filter{Search: q.Get("q"), Client: q.Get("client"), Type: q.Get("type")}
+	f := querylog.Filter{Search: q.Get("q"), Client: q.Get("client"), Type: q.Get("type"), Rcode: q.Get("rcode")}
 	f.Limit, _ = strconv.Atoi(q.Get("limit"))
 	if b := q.Get("before"); b != "" {
 		t, err := time.Parse(time.RFC3339Nano, b)
@@ -70,6 +70,14 @@ func (s *Server) searchQueryLog(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeErr(w, err)
 		return
+	}
+	var clients []string
+	for _, e := range res.Entries {
+		clients = append(clients, e.Client)
+	}
+	names := s.Svc.ClientNames(clients)
+	for i := range res.Entries {
+		res.Entries[i].ClientName = names[res.Entries[i].Client]
 	}
 	writeJSON(w, http.StatusOK, res)
 }

@@ -295,8 +295,9 @@ func (p Paths) RPZFile() string { return filepath.Join(p.Dynamic, "ttl-override.
 // StatsFile keeps query counters across restarts.
 func (p Paths) StatsFile() string { return filepath.Join(p.Data, "stats.json") }
 
-// QueryLogFile is where named writes queries; the manager tails it.
-func (p Paths) QueryLogFile() string { return filepath.Join(p.Log, "queries.log") }
+// DnstapSocket is the unix socket the manager listens on for named's
+// dnstap stream.
+func (p Paths) DnstapSocket() string { return filepath.Join(p.Log, "dnstap.sock") }
 
 // CacheDump is where `rndc dumpdb -cache` writes.
 func (p Paths) CacheDump() string { return filepath.Join(p.Cache, "cache_dump.db") }

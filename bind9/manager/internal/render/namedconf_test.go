@@ -29,13 +29,19 @@ func TestNamedConf(t *testing.T) {
 		`include "/data/bind/keys/manager.key";`,
 		`response-policy { zone "ttl-override.rpz"; } break-dnssec yes;`,
 		`allow-update { key "manager-key"; };`,
-		"querylog yes;",
-		`file "/data/bind/log/queries.log" versions 2 size 20m;`,
-		"category queries { query_log; };",
+		"querylog no;",
+		"dnstap { client response; forwarder query; resolver query; };",
+		`dnstap-output unix "/data/bind/log/dnstap.sock";`,
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in:\n%s", want, out)
 		}
+	}
+
+	d.QueryLog = store.QueryLogSettings{Enabled: false, RetentionDays: 7}
+	out, _ = NamedConf(o, d, config.NewPaths("/data"))
+	if strings.Contains(out, "dnstap-output") {
+		t.Errorf("dnstap rendered with the query log off:\n%s", out)
 	}
 }
 
