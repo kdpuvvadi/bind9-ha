@@ -98,8 +98,8 @@ func TestSyncProtectsManualPTR(t *testing.T) {
 	if got := ptrs(d, "1.168.192.in-addr.arpa"); got["20"] != "custom.example." || len(got) != 1 {
 		t.Fatalf("manual PTR overwritten: %v", got)
 	}
-	if len(rep.Conflicts) != 1 {
-		t.Fatalf("expected a conflict, got %v", rep.Conflicts)
+	if len(rep.Conflicts) != 0 {
+		t.Fatalf("a manual PTR is not a conflict, got %v", rep.Conflicts)
 	}
 }
 
@@ -127,8 +127,19 @@ func TestSyncDuplicateAddress(t *testing.T) {
 	if got := ptrs(d, "1.168.192.in-addr.arpa"); len(got) != 1 || got["20"] != "nas.home.lan." {
 		t.Fatalf("got %v", got)
 	}
-	if len(rep.Conflicts) != 1 {
-		t.Fatalf("expected duplicate conflict, got %v", rep.Conflicts)
+	if len(rep.Conflicts) != 0 {
+		t.Fatalf("a shared address is not a conflict, got %v", rep.Conflicts)
+	}
+}
+
+func TestSyncSharedAddressPrefersApex(t *testing.T) {
+	d := forward(
+		&store.Record{ID: "a1", Name: "ns1", Type: "A", Value: "10.20.30.5"},
+		&store.Record{ID: "a2", Name: "@", Type: "A", Value: "10.20.30.5"},
+	)
+	Sync(d, opts, time.Now())
+	if got := ptrs(d, "30.20.10.in-addr.arpa"); len(got) != 1 || got["5"] != "home.lan." {
+		t.Fatalf("got %v", got)
 	}
 }
 

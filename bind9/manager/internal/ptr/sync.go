@@ -2,6 +2,7 @@ package ptr
 
 import (
 	"net/netip"
+	"sort"
 	"strings"
 	"time"
 
@@ -33,6 +34,7 @@ type desired struct {
 	target string
 	source string
 	zone   *store.Zone
+	apex   bool
 }
 
 // MostSpecificReverseZone returns the longest reverse zone containing name.
@@ -55,11 +57,12 @@ func MostSpecificReverseZone(d *store.Data, name string) *store.Zone {
 // record. It creates reverse zones when allowed, updates PTRs whose target
 // or address changed, removes PTRs whose source record is gone, and deletes
 // auto-created reverse zones that end up empty. Manual PTRs are never
-// modified.
+// modified and take precedence. When several names share an address, a zone
+// apex wins, then the earliest record.
 func Sync(d *store.Data, o Options, now time.Time) Report {
 	var rep Report
 	keep := map[*store.Record]bool{}
-	claimed := map[string]string{}
+	claimed := map[string]bool{}
 
 	if o.Enabled {
 		for _, want := range collect(d) {
@@ -77,15 +80,13 @@ func Sync(d *store.Data, o Options, now time.Time) Report {
 				rel = "@"
 			}
 			if manualPTR(rz, rel) {
-				rep.Conflicts = append(rep.Conflicts, Conflict{want.ip.String(), want.target, "a manual PTR record already exists"})
 				continue
 			}
 			key := rz.Name + "/" + rel
-			if other, ok := claimed[key]; ok {
-				rep.Conflicts = append(rep.Conflicts, Conflict{want.ip.String(), want.target, "address already has a PTR to " + other})
+			if claimed[key] {
 				continue
 			}
-			claimed[key] = want.target
+			claimed[key] = true
 
 			rec := findAuto(d, want.source)
 			if rec != nil && !rz.Contains(rec) {
@@ -139,9 +140,10 @@ func collect(d *store.Data) []desired {
 			if err != nil {
 				continue
 			}
-			out = append(out, desired{ip: ip.Unmap(), target: z.FQDN(r), source: z.Name + "/" + r.ID, zone: z})
+			out = append(out, desired{ip: ip.Unmap(), target: z.FQDN(r), source: z.Name + "/" + r.ID, zone: z, apex: r.Name == "@"})
 		}
 	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].apex && !out[j].apex })
 	return out
 }
 
