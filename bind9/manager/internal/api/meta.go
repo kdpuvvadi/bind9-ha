@@ -18,6 +18,8 @@ type meta struct {
 	PTRConflicts     []ptr.Conflict `json:"ptr_conflicts"`
 	Publisher        string         `json:"publisher"`
 	Encryption       tlscert.Status `json:"encryption"`
+	// Ports maps container ports to host ports; empty outside the Supervisor.
+	Ports map[string]*int `json:"ports"`
 }
 
 func (s *Server) routeMeta() {
@@ -40,7 +42,12 @@ func (s *Server) reload(w http.ResponseWriter, _ *http.Request) {
 
 func (s *Server) getMeta(w http.ResponseWriter, _ *http.Request) {
 	addrs, _ := s.Supervisor.PrimaryAddresses()
+	ports, _ := s.Supervisor.Ports()
+	if ports == nil {
+		ports = map[string]*int{}
+	}
 	m := meta{
+		Ports:            ports,
 		RecordTypes:      service.RecordTypes,
 		ServerAddresses:  addrs,
 		AutoPTR:          s.Svc.Opts.AutoPTR,

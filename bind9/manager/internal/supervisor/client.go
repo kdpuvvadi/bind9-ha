@@ -110,6 +110,18 @@ func (c *Client) Options() (json.RawMessage, error) {
 	return resp.Data.Options, nil
 }
 
+// Ports returns the host port mapped to each container port, such as
+// "53/udp": 53. A nil value means the port is disabled on the Network tab.
+func (c *Client) Ports() (map[string]*int, error) {
+	var resp envelope[struct {
+		Network map[string]*int `json:"network"`
+	}]
+	if err := c.do(http.MethodGet, "/addons/self/info", nil, &resp); err != nil {
+		return nil, err
+	}
+	return resp.Data.Network, nil
+}
+
 // SetOptions replaces the app options. They apply on the next restart.
 func (c *Client) SetOptions(opts any) error {
 	return c.do(http.MethodPost, "/addons/self/options", map[string]any{"options": opts}, nil)

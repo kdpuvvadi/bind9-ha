@@ -17,6 +17,7 @@
       <a href="queries" :class="{active: route === 'querylog'}">Query log</a>
       <a href="status" :class="{active: route === 'status'}">Status</a>
       <a href="settings" :class="{active: route === 'settings'}">Settings</a>
+      <a href="guide" :class="{active: route === 'guide'}">Guide</a>
     </nav>
   </header>
 
@@ -516,6 +517,179 @@
             through the Home Assistant API (no device, not editable in the UI).
           </p>
         </div>
+      </section>
+    </template>
+
+    <template x-if="route === 'guide'">
+      <section x-data="guidePage" class="guide">
+        <div class="card">
+          <h2>Basic setup</h2>
+          <div class="alert err" x-show="dnsDisabled">
+            DNS port 53 is disabled on the app's Network tab, so no device can reach this server. Set it to 53 and restart the app.
+          </div>
+          <div class="alert" x-show="dnsPort && dnsPort !== 53">
+            DNS is mapped to host port <span class="mono" x-text="dnsPort"></span>. Routers and most devices only use port 53,
+            so set it to 53 on the app's Network tab unless something else needs that port.
+          </div>
+          <ol class="steps">
+            <li>
+              <strong>Check the server answers.</strong>
+              This server's address is <span class="mono" x-text="ip"></span><template x-if="(meta.server_addresses || []).length > 1"><span> (also <span class="mono" x-text="meta.server_addresses.slice(1).join(', ')"></span>)</span></template>.
+              From a computer on your network, run:
+              <pre class="cmd mono" x-text="'nslookup home-assistant.io ' + ip"></pre>
+              You should get an address back. If the request times out, check that port 53 is mapped on the app's Network tab.
+              If the answer is "refused", add the computer's network to <em>Allow recursion from</em> in <a href="settings">Settings</a>.
+            </li>
+            <li>
+              <strong>Add your local names.</strong>
+              On <a href="./">Zones</a>, create a zone such as <span class="mono">home.lan</span> and add A records for your devices,
+              for example <span class="mono">nas &rarr; 192.168.1.10</span>. PTR records for reverse lookups are created automatically. Test it with:
+              <pre class="cmd mono" x-text="'nslookup nas.home.lan ' + ip"></pre>
+              Avoid <span class="mono">.local</span>, which is reserved for mDNS. <span class="mono">.lan</span>, <span class="mono">.home.arpa</span> or a domain you own all work.
+            </li>
+            <li>
+              <strong>Point your network at it.</strong>
+              In your router's DHCP (LAN) settings, set the DNS server to <span class="mono" x-text="ip"></span>, then reconnect devices or wait
+              for their lease to renew. Don't add a public DNS server as the second server: devices pick either one at random, so local names
+              would only work some of the time.
+              <p class="muted small">
+                To test on one device first, set its DNS server by hand: on Windows under Settings &rarr; Network &amp; internet &rarr; your
+                connection &rarr; DNS server assignment, on macOS under System Settings &rarr; Network &rarr; Details &rarr; DNS, and on phones
+                in the Wi-Fi network's settings with a static IP or DNS option.
+              </p>
+            </li>
+            <li>
+              <strong>Give the server a fixed address.</strong>
+              Devices find the server by IP, so reserve <span class="mono" x-text="ip"></span> for Home Assistant in your router's DHCP settings,
+              or give Home Assistant a static IP under Settings &rarr; System &rarr; Network.
+            </li>
+            <li>
+              <strong>Optionally, let Home Assistant use it too.</strong>
+              Home Assistant has its own DNS resolver. To make it resolve your local names, run this in the Terminal &amp; SSH app:
+              <pre class="cmd mono" x-text="'ha dns options --servers dns://' + ip"></pre>
+            </li>
+          </ol>
+          <p class="muted small">
+            Upstream servers, access control and the cache are on the <a href="settings">Settings</a> page. The
+            <a href="status">Status</a> page shows whether BIND is running and whether the upstream servers respond.
+          </p>
+        </div>
+
+        <div class="card" x-show="!anyEncrypted">
+          <h2>Encrypted DNS</h2>
+          <div class="alert err" x-show="enc.error">
+            <span x-text="enc.error"></span> See the <a href="status">Status</a> page.
+          </div>
+          <p class="muted" x-show="!enc.error">
+            DNS over TLS, HTTPS and QUIC are off. Turn them on in <a href="settings">Settings</a> and restart the app to see setup steps for each here.
+          </p>
+        </div>
+
+        <template x-if="anyEncrypted">
+          <div class="card">
+            <h2>Encrypted DNS: before you start</h2>
+            <div class="alert err" x-show="enc.error">
+              <span x-text="enc.error"></span> See the <a href="status">Status</a> page.
+            </div>
+            <p>
+              Encrypted DNS uses Home Assistant's certificate
+              (<span class="mono" x-text="(enc.cert && enc.cert.names || []).join(', ')"></span>, expires
+              <span x-text="enc.cert && fmtTime(enc.cert.not_after)"></span>).
+              Clients check that certificate, so they must connect using a name on it, here <span class="mono" x-text="host"></span>,
+              not the IP address.
+            </p>
+            <p class="small muted" x-show="wildcardOnly">
+              The certificate only has a wildcard name, so any name under it works. <span class="mono" x-text="host"></span> is used as an example below.
+            </p>
+            <ol class="steps">
+              <li>
+                <strong>Make the name resolve to this server.</strong>
+                Inside your network, <span class="mono" x-text="host"></span> must point to <span class="mono" x-text="ip"></span>. The easiest
+                way is a zone here: create a zone named <span class="mono" x-text="host"></span> on <a href="./">Zones</a> and add an A record
+                <span class="mono" x-text="'@ → ' + ip"></span>. Devices that use this server will then find it. Devices outside your network
+                need a public DNS record and port forwarding instead.
+              </li>
+              <li>
+                <strong>Check the name.</strong>
+                <pre class="cmd mono" x-text="'nslookup ' + host + ' ' + ip"></pre>
+              </li>
+            </ol>
+          </div>
+        </template>
+
+        <template x-if="enc.dot">
+          <div class="card">
+            <h2>DNS over TLS <span class="badge ok">on</span></h2>
+            <div class="alert err" x-show="dotPort === null">Port 853/tcp is disabled on the app's Network tab. Set it to 853 and restart the app.</div>
+            <div class="alert" x-show="dotPort && dotPort !== 853">
+              DoT is mapped to host port <span class="mono" x-text="dotPort"></span>. Android and most systems only connect to port 853.
+            </div>
+            <table class="kv">
+              <tr><th>Hostname</th><td class="mono" x-text="host"></td></tr>
+              <tr><th>Port</th><td class="mono" x-text="(dotPort || 853) + '/tcp'"></td></tr>
+            </table>
+            <h3>Set up a device</h3>
+            <ul>
+              <li><strong>Android 9+:</strong> Settings &rarr; Network &amp; internet &rarr; Private DNS &rarr; Private DNS provider hostname &rarr; <span class="mono" x-text="host"></span>.</li>
+              <li>
+                <strong>Linux with systemd-resolved:</strong> in <span class="mono">/etc/systemd/resolved.conf</span>, set
+                <pre class="cmd mono" x-text="'DNS=' + ip + '#' + host + '\nDNSOverTLS=yes'"></pre>
+                then run <span class="mono">sudo systemctl restart systemd-resolved</span>.
+              </li>
+              <li><strong>Routers:</strong> OpenWrt (with stubby), pfSense, OPNsense and others can forward to a DoT server: use <span class="mono" x-text="ip"></span>, port 853 and TLS name <span class="mono" x-text="host"></span>.</li>
+            </ul>
+            <h3>Test</h3>
+            <pre class="cmd mono" x-text="'kdig @' + ip + ' -p ' + (dotPort || 853) + ' +tls-ca +tls-hostname=' + host + ' home-assistant.io'"></pre>
+            <p class="muted small"><span class="mono">kdig</span> is in the <span class="mono">knot-dnsutils</span> package. The query log shows DoT queries like any other.</p>
+          </div>
+        </template>
+
+        <template x-if="enc.doh">
+          <div class="card">
+            <h2>DNS over HTTPS <span class="badge ok">on</span></h2>
+            <div class="alert err" x-show="!dohPort">
+              Port 443/tcp has no host port yet, so DoH can't be reached. On the app's Network tab, set a free port for 443/tcp
+              (443 if nothing else on the host uses it, otherwise for example 8443) and restart the app.
+            </div>
+            <table class="kv">
+              <tr><th>URL</th><td class="mono" x-text="dohURL"></td></tr>
+              <tr><th>Port</th><td class="mono" x-text="dohPort ? dohPort + '/tcp' : 'not mapped'"></td></tr>
+            </table>
+            <h3>Set up a device</h3>
+            <ul>
+              <li><strong>Firefox:</strong> Settings &rarr; Privacy &amp; Security &rarr; DNS over HTTPS &rarr; Max Protection &rarr; Custom &rarr; <span class="mono" x-text="dohURL"></span>.</li>
+              <li><strong>Chrome and Edge:</strong> Settings &rarr; Privacy and security &rarr; Security &rarr; Use secure DNS &rarr; Add custom DNS service provider &rarr; <span class="mono" x-text="dohURL"></span>.</li>
+              <li>
+                <strong>Windows 11:</strong> Settings &rarr; Network &amp; internet &rarr; your connection &rarr; DNS server assignment &rarr; Edit &rarr; Manual.
+                Enter <span class="mono" x-text="ip"></span>, set DNS over HTTPS to <em>On (manual template)</em> and the template to <span class="mono" x-text="dohURL"></span>.
+              </li>
+              <li><strong>iOS and macOS:</strong> need a DNS configuration profile; apps such as DNSecure can create one from the URL.</li>
+            </ul>
+            <h3>Test</h3>
+            <pre class="cmd mono" x-text="'curl --doh-url ' + dohURL + ' -sI https://home-assistant.io'"></pre>
+            <p class="muted small">A response means the lookup went through this server. The browser's own setting only affects that browser.</p>
+          </div>
+        </template>
+
+        <template x-if="enc.doq">
+          <div class="card">
+            <h2>DNS over QUIC <span class="badge ok">on</span></h2>
+            <div class="alert err" x-show="doqPort === null">Port 853/udp is disabled on the app's Network tab. Set it to 853 and restart the app.</div>
+            <table class="kv">
+              <tr><th>Address</th><td class="mono" x-text="'quic://' + host + withPort(doqPort, 853)"></td></tr>
+              <tr><th>Port</th><td class="mono" x-text="(doqPort || 853) + '/udp'"></td></tr>
+            </table>
+            <h3>Set up a device</h3>
+            <ul>
+              <li><strong>AdGuard apps</strong> (Android, iOS, Windows, macOS): DNS protection &rarr; DNS server &rarr; Add custom DNS server &rarr; <span class="mono" x-text="'quic://' + host + withPort(doqPort, 853)"></span>.</li>
+              <li><strong>AdGuard Home, dnsproxy and similar forwarders:</strong> add <span class="mono" x-text="'quic://' + host + withPort(doqPort, 853)"></span> as an upstream.</li>
+            </ul>
+            <p class="muted small">Operating systems and browsers don't support DoQ yet, so it needs an app like these.</p>
+            <h3>Test</h3>
+            <pre class="cmd mono" x-text="'kdig @' + ip + ' -p ' + (doqPort || 853) + ' +quic +tls-ca +tls-hostname=' + host + ' home-assistant.io'"></pre>
+            <p class="muted small">Needs <span class="mono">kdig</span> 3.3 or newer. DoQ queries show in the query log with the flag <span class="mono">Q</span>.</p>
+          </div>
+        </template>
       </section>
     </template>
 

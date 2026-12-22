@@ -33,6 +33,11 @@ sidebar.
 4. Point your router's DHCP DNS setting, or individual clients, at your Home
    Assistant host's IP address.
 
+The **Guide** page in the app walks through these steps with your server's
+address filled in. When DNS over TLS, HTTPS or QUIC is enabled, it also shows
+the hostname, port and client setup for each one, and warns if a port is not
+mapped on the **Network** tab.
+
 Port 53 must be free on the host. If another DNS app (for example AdGuard Home
 or Pi-hole) is already using it, change one of the port mappings on the
 **Network** tab.

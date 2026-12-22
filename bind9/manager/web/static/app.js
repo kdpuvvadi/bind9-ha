@@ -52,7 +52,7 @@ function fmtUntil(ts) {
 // Routing uses real paths under the Ingress base (set by the server in
 // <base href>), mirrored into Home Assistant's address bar so a browser
 // refresh reopens the same page: /<panel>/queries, /<panel>/zones/home.lan.
-const ROUTES = { "": "zones", zones: "zones", cache: "cache", queries: "querylog", status: "status", settings: "settings" };
+const ROUTES = { "": "zones", zones: "zones", cache: "cache", queries: "querylog", status: "status", settings: "settings", guide: "guide" };
 
 function basePath() {
   return new URL(document.baseURI).pathname.replace(/\/?$/, "/");
@@ -698,6 +698,40 @@ document.addEventListener("alpine:init", () => {
       await Promise.all([this.loadOptions(), this.loadCache(), this.loadQueryLog()]);
       this.loadMeta();
     },
+  }));
+
+  Alpine.data("guidePage", () => ({
+    get ip() { return (this.meta.server_addresses || [])[0] || "HOME-ASSISTANT-IP"; },
+    get enc() { return this.meta.encryption || {}; },
+    get anyEncrypted() { return this.enc.dot || this.enc.doh || this.enc.doq; },
+
+    // The name clients must use: the first non-wildcard name on the
+    // certificate, or a name under the wildcard.
+    get host() {
+      const names = (this.enc.cert && this.enc.cert.names) || [];
+      const exact = names.find(n => !n.startsWith("*."));
+      if (exact) return exact;
+      return names.length ? "dns." + names[0].slice(2) : "your-host.example.com";
+    },
+    get wildcardOnly() {
+      const names = (this.enc.cert && this.enc.cert.names) || [];
+      return names.length > 0 && names.every(n => n.startsWith("*."));
+    },
+
+    // Host port for a container port such as "443/tcp". Outside the
+    // Supervisor the mapping is unknown, so the default is assumed.
+    port(key, def) {
+      const ports = this.meta.ports || {};
+      return Object.hasOwn(ports, key) ? ports[key] : def;
+    },
+    withPort(port, def) { return port && port !== def ? ":" + port : ""; },
+
+    get dnsDisabled() { return this.port("53/udp", 53) === null; },
+    get dnsPort() { return this.port("53/udp", 53); },
+    get dotPort() { return this.port("853/tcp", 853); },
+    get doqPort() { return this.port("853/udp", 853); },
+    get dohPort() { return this.port("443/tcp", null); },
+    get dohURL() { return `https://${this.host}${this.withPort(this.dohPort, 443)}/dns-query`; },
   }));
 
   Alpine.data("statusPage", () => ({
