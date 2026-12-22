@@ -1,2 +1,3 @@
 name: BIND9 DNS Server for Home Assistant
+url: https://github.com/kdpuvvadi/bind9-ha
 maintainer: KD
