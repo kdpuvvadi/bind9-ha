@@ -1,0 +1,167 @@
+package doq
+
+import (
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/binary"
+	"encoding/pem"
+	"io"
+	"math/big"
+	"net"
+	"os"
+	"path/filepath"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/miekg/dns"
+	"github.com/quic-go/quic-go"
+
+	"bind9-manager/internal/acl"
+	"bind9-manager/internal/querylog"
+)
+
+func writeCert(t *testing.T) (string, string) {
+	t.Helper()
+	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	tmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject:      pkix.Name{CommonName: "dns.test"},
+		DNSNames:     []string{"dns.test"},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(time.Hour),
+	}
+	der, _ := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	kb, _ := x509.MarshalECPrivateKey(key)
+	dir := t.TempDir()
+	cert, keyFile := filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem")
+	_ = os.WriteFile(cert, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o644)
+	_ = os.WriteFile(keyFile, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: kb}), 0o600)
+	return cert, keyFile
+}
+
+type seen struct {
+	mu   sync.Mutex
+	src  string
+	rd   bool
+	hits int
+}
+
+func startUpstream(t *testing.T) (string, *seen) {
+	t.Helper()
+	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &seen{}
+	srv := &dns.Server{PacketConn: pc, Handler: dns.HandlerFunc(func(w dns.ResponseWriter, r *dns.Msg) {
+		s.mu.Lock()
+		s.src, s.rd = w.RemoteAddr().(*net.UDPAddr).IP.String(), r.RecursionDesired
+		s.hits++
+		s.mu.Unlock()
+		m := new(dns.Msg)
+		m.SetReply(r)
+		rr, _ := dns.NewRR(r.Question[0].Name + " 60 IN A 192.0.2.7")
+		m.Answer = append(m.Answer, rr)
+		_ = w.WriteMsg(m)
+	})}
+	go func() { _ = srv.ActivateAndServe() }()
+	t.Cleanup(func() { _ = srv.Shutdown() })
+	return pc.LocalAddr().String(), s
+}
+
+func query(t *testing.T, addr, name string) *dns.Msg {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	conn, err := quic.DialAddr(ctx, addr, &tls.Config{InsecureSkipVerify: true, NextProtos: []string{"doq"}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.CloseWithError(0, "")
+	st, err := conn.OpenStreamSync(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := new(dns.Msg)
+	m.SetQuestion(name, dns.TypeA)
+	m.Id = 0
+	b, _ := m.Pack()
+	msg := binary.BigEndian.AppendUint16(nil, uint16(len(b)))
+	if _, err := st.Write(append(msg, b...)); err != nil {
+		t.Fatal(err)
+	}
+	_ = st.Close()
+	raw, err := io.ReadAll(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(raw) < 2 || int(binary.BigEndian.Uint16(raw)) != len(raw)-2 {
+		t.Fatalf("bad framing: %d bytes", len(raw))
+	}
+	resp := new(dns.Msg)
+	if err := resp.Unpack(raw[2:]); err != nil {
+		t.Fatal(err)
+	}
+	return resp
+}
+
+func TestRelay(t *testing.T) {
+	upstream, s := startUpstream(t)
+	cert, key := writeCert(t)
+	var mu sync.Mutex
+	var logged []querylog.Entry
+	srv := &Server{
+		Addr:           "127.0.0.1:0",
+		Upstream:       upstream,
+		Relay:          "127.0.0.2",
+		CertFile:       cert,
+		KeyFile:        key,
+		AllowQuery:     acl.Parse([]string{"any"}),
+		AllowRecursion: acl.Parse([]string{"10.0.0.0/8"}),
+		Log: func(e querylog.Entry) {
+			mu.Lock()
+			logged = append(logged, e)
+			mu.Unlock()
+		},
+	}
+	if err := srv.Listen(); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() { _ = srv.Serve(ctx) }()
+
+	resp := query(t, srv.LocalAddr().String(), "host.example.")
+	if resp.Rcode != dns.RcodeSuccess || len(resp.Answer) != 1 || resp.Id != 0 {
+		t.Fatalf("unexpected response: %v", resp)
+	}
+	s.mu.Lock()
+	if s.src != "127.0.0.2" {
+		t.Errorf("relay source = %s, want 127.0.0.2", s.src)
+	}
+	if s.rd {
+		t.Error("recursion must be stripped for clients outside allow_recursion")
+	}
+	s.mu.Unlock()
+	mu.Lock()
+	if len(logged) != 1 || logged[0].Client != "127.0.0.1" || logged[0].Name != "host.example" || logged[0].Flags != "+Q" {
+		t.Errorf("logged = %+v", logged)
+	}
+	mu.Unlock()
+
+	srv.AllowQuery = acl.Parse([]string{"10.0.0.0/8"})
+	if resp := query(t, srv.LocalAddr().String(), "host.example."); resp.Rcode != dns.RcodeRefused {
+		t.Fatalf("rcode = %s, want REFUSED", dns.RcodeToString[resp.Rcode])
+	}
+	s.mu.Lock()
+	if s.hits != 1 {
+		t.Errorf("refused query reached upstream (%d hits)", s.hits)
+	}
+	s.mu.Unlock()
+}

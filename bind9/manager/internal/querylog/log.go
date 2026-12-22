@@ -21,6 +21,9 @@ type Log struct {
 	Dir    string // daily files, named YYYY-MM-DD.log
 	Poll   time.Duration
 	Now    func() time.Time
+	// Ignore drops named's entries from this client; the DNS-over-QUIC
+	// relay logs those itself with the real client address.
+	Ignore string
 
 	mu        sync.Mutex
 	retention int
@@ -62,7 +65,7 @@ func (l *Log) Run(ctx context.Context) {
 	for {
 		l.mu.Lock()
 		t.poll(func(line string) {
-			if e, ok := ParseLine(line); ok {
+			if e, ok := ParseLine(line); ok && (l.Ignore == "" || e.Client != l.Ignore) {
 				l.appendLocked(e)
 			}
 		})
@@ -82,7 +85,7 @@ func (l *Log) Run(ctx context.Context) {
 	}
 }
 
-// Append records an entry directly (used by tests and tooling).
+// Append records an entry that did not come from named's log.
 func (l *Log) Append(e Entry) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
