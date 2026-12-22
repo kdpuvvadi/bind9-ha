@@ -17,7 +17,8 @@ sidebar.
   search cache contents, and tune cache limits and serve-stale behaviour.
 - Per-hostname TTL overrides for names this server doesn't manage, such as
   `google.com`.
-- A searchable query log with configurable retention.
+- A searchable query log with response codes, answers, timing, the upstream
+  that answered and client names, with configurable retention.
 - DNS over TLS, HTTPS and QUIC using Home Assistant's existing certificate.
 - Import and export zone files one at a time, and back up or restore
   everything as a single file.
@@ -158,16 +159,36 @@ TTL for that name.
 
 ## Query log
 
-The **Query log** page lists the queries BIND receives: time, client, name,
-type and flags. It updates live every 3 seconds. You can filter by text,
-client IP or record type, and click a client or name to filter on it.
-**Load older** pages back through history.
+The **Query log** page lists each query BIND answers: time, client, name,
+type, the response code with the first answer, where the answer came from, and
+how long it took. It updates live every 3 seconds. You can filter by text
+(which also matches answers, so searching for an IP finds the names that
+resolved to it), client IP, record type or response, including **Served from
+cache**. Click a client or name to filter on it, and **Load older** to page back
+through history.
+
+Click a row for the details:
+
+- **Query:** time, domain, type, protocol (plain DNS over UDP or TCP, DNS over
+  TLS, HTTPS or QUIC, or HTTPS through a reverse proxy) and flags.
+- **Response:** response code, every answer record with its TTL, whether it was
+  served from cache, a zone on this server, a forwarder or full recursion, the
+  DNS server that was asked, and the time taken. For encrypted forwarders this
+  is the upstream that answered, such as `tls://1.1.1.1#cloudflare-dns.com`.
+- **Client:** address, and its name when one of your zones has a PTR record for
+  it (automatic PTRs count).
+
+BIND sends this to the app through dnstap. The source is worked out by matching
+the upstream queries BIND makes for the same question, so a cache refresh
+(prefetch) can occasionally show a cached answer as forwarded. BIND's timestamps
+are in milliseconds, so cached answers show as `<1 ms`. Entries logged by
+versions before 0.9.0 show only the query.
 
 Under **Settings → Query log** you can turn logging off and choose how many days
 to keep (1–365, default 7). Logs are stored in `/data/querylog` as one file per
 day, and days older than the retention period are deleted automatically.
-**Delete all logs** removes them immediately. Only queries are logged, not
-responses, and query logs are included in Home Assistant backups.
+**Delete all logs** removes them immediately. Query logs are included in Home
+Assistant backups.
 
 ## Encrypted DNS
 
@@ -200,7 +221,7 @@ BIND serves DoT and DoH itself. BIND doesn't support DNS over QUIC, so the app
 handles QUIC and passes each query on to BIND. `allow_query` and
 `allow_recursion` still apply (`localnets` is treated as loopback plus private
 ranges), TTL overrides still apply, and the query log shows the real client
-with the flag `Q`.
+with the protocol DNS-over-QUIC.
 
 ### DNS over HTTPS when port 443 is taken
 
@@ -223,7 +244,7 @@ certificate forwards `/dns-query` to it. Clients use
   covers the NGINX and Nginx Proxy Manager apps.
 - The proxy must pass the client address in `X-Real-IP` or `X-Forwarded-For`.
   `allow_query` and `allow_recursion` are checked against it, and the query log
-  shows it with the flag `H`.
+  shows it with the protocol DNS-over-HTTPS via reverse proxy.
 - Port 8080 doesn't need a host port when the proxy is another app. For a
   proxy elsewhere on your network, map `8080/tcp` on the **Network** tab and
   add the proxy's address to `trusted_proxies`.
