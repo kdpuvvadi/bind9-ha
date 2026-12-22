@@ -378,29 +378,46 @@
             </div>
           </div>
           <form class="row" @submit.prevent="load()">
-            <input type="search" x-model.trim="f.q" @input.debounce.400ms="load()" placeholder="Name or client contains">
+            <input type="search" x-model.trim="f.q" @input.debounce.400ms="load()" placeholder="Name, client or answer contains">
             <input x-model.trim="f.client" @input.debounce.400ms="load()" placeholder="Client IP" style="width: 160px">
             <select x-model="f.type" @change="load()">
               <option value="">All types</option>
               <template x-for="t in types" :key="t"><option :value="t" x-text="t"></option></template>
             </select>
-            <button type="button" class="link" x-show="f.q || f.client || f.type" @click="f = {q: '', client: '', type: ''}; load()">Clear filters</button>
+            <select x-model="f.rcode" @change="load()">
+              <option value="">All responses</option>
+              <template x-for="r in responses" :key="r[0]"><option :value="r[0]" x-text="r[1]"></option></template>
+            </select>
+            <button type="button" class="link" x-show="filtered" @click="clearFilters()">Clear filters</button>
           </form>
           <div class="table-wrap" style="margin-top: 12px">
-            <table>
-              <thead><tr><th>Time</th><th>Client</th><th>Name</th><th>Type</th><th>Flags</th></tr></thead>
+            <table class="querylog">
+              <thead><tr><th>Time</th><th>Client</th><th>Name</th><th>Type</th><th>Response</th><th>Elapsed</th></tr></thead>
               <tbody>
                 <template x-for="(e, i) in entries" :key="e.time + e.client + e.name + i">
-                  <tr>
+                  <tr class="clickable" :class="{ selected: sel === e }" @click="sel = e">
                     <td class="small" x-text="fmtLogTime(e.time)" :title="fmtTime(e.time)"></td>
-                    <td class="mono"><button class="link" @click="f.client = e.client; load()" x-text="e.client"></button></td>
-                    <td class="mono"><button class="link" @click="f.q = e.name; load()" x-text="e.name"></button></td>
+                    <td>
+                      <button class="link mono" @click.stop="filterBy('client', e.client)" x-text="e.client"></button>
+                      <div class="small muted" x-show="e.client_name" x-text="e.client_name"></div>
+                    </td>
+                    <td class="mono"><button class="link" @click.stop="filterBy('q', e.name)" x-text="e.name"></button></td>
                     <td><span class="badge" x-text="e.type"></span></td>
-                    <td class="mono small muted" x-text="e.flags"></td>
+                    <td>
+                      <template x-if="e.rcode">
+                        <div class="response">
+                          <span class="badge" :class="rcodeClass(e.rcode)" x-text="e.rcode"></span>
+                          <span class="small muted" x-show="e.source" x-text="sourceText(e.source)"></span>
+                          <span class="small mono summary" x-text="summary(e)"></span>
+                        </div>
+                      </template>
+                      <span class="muted small" x-show="!e.rcode">not recorded</span>
+                    </td>
+                    <td class="small nowrap" x-text="e.rcode ? elapsed(e.elapsed_us) : ''"></td>
                   </tr>
                 </template>
                 <tr x-show="!entries.length && !busy">
-                  <td colspan="5" class="muted" x-text="settings.enabled === false ? 'Query logging is turned off.' : 'No queries logged yet.'"></td>
+                  <td colspan="6" class="muted" x-text="settings.enabled === false ? 'Query logging is turned off.' : 'No queries logged yet.'"></td>
                 </tr>
               </tbody>
             </table>
@@ -410,12 +427,64 @@
             <button x-show="more" @click="older()" :disabled="busy">Load older</button>
           </div>
           <p class="muted small">
-            Flags: <span class="mono">+</span> recursion requested, <span class="mono">E</span> EDNS,
-            <span class="mono">T</span> TCP, <span class="mono">S</span> signed, <span class="mono">D</span> DNSSEC OK,
-            <span class="mono">C</span> checking disabled, <span class="mono">K</span> cookie, <span class="mono">Q</span> DNS over QUIC.
-            Queries are logged, not responses. Retention is set on the <a href="settings">Settings</a> page.
+            Click a row for the full response, the server that answered and the client.
+            Retention is set on the <a href="settings">Settings</a> page.
           </p>
         </div>
+
+        <div class="drawer-backdrop" x-show="sel" x-transition.opacity @click="sel = null"></div>
+        <aside class="drawer" x-show="sel" x-transition @keydown.escape.window="sel = null">
+          <template x-if="sel">
+            <div>
+              <div class="row spread">
+                <h2>Query details</h2>
+                <button class="link" @click="sel = null">Close</button>
+              </div>
+              <dl class="details">
+                <dt>Time</dt><dd x-text="clock(sel.time)"></dd>
+                <dt>Date</dt><dd x-text="day(sel.time)"></dd>
+                <dt>Domain</dt><dd class="mono" x-text="sel.name"></dd>
+                <dt>Type</dt><dd><span class="badge" x-text="sel.type"></span></dd>
+                <dt>Protocol</dt><dd x-text="protocolText(sel.protocol)"></dd>
+                <dt>Flags</dt><dd class="mono" x-text="sel.flags || '-'"></dd>
+              </dl>
+
+              <h3>Response</h3>
+              <template x-if="sel.rcode">
+                <dl class="details">
+                  <dt>Status</dt>
+                  <dd><span class="badge" :class="rcodeClass(sel.rcode)" x-text="sel.rcode"></span> <span class="muted" x-text="rcodeText(sel.rcode)"></span></dd>
+                  <dt>Answered from</dt><dd x-text="sourceText(sel.source)"></dd>
+                  <dt>Served from cache</dt><dd x-text="sel.source === 'cache' ? 'Yes' : 'No'"></dd>
+                  <dt>DNS server</dt><dd class="mono" x-text="sel.upstream || (sel.source === 'local' ? 'This server' : '-')"></dd>
+                  <dt>Elapsed</dt><dd x-text="elapsed(sel.elapsed_us)"></dd>
+                  <dt>Answer</dt>
+                  <dd>
+                    <template x-for="(a, i) in sel.answers || []" :key="i">
+                      <div class="mono small answer"><span x-text="a.type + ': ' + a.value"></span> <span class="muted" x-text="'(ttl=' + a.ttl + ')'"></span></div>
+                    </template>
+                    <span class="muted" x-show="!(sel.answers || []).length">No records</span>
+                  </dd>
+                </dl>
+              </template>
+              <p class="muted small" x-show="!sel.rcode">
+                Logged before this version, which recorded only the query.
+              </p>
+
+              <h3>Client</h3>
+              <dl class="details">
+                <dt>Address</dt><dd class="mono" x-text="sel.client"></dd>
+                <dt>Name</dt><dd class="mono" x-text="sel.client_name || '-'"></dd>
+              </dl>
+              <p class="muted small" x-show="!sel.client_name">Names come from PTR records in your zones.</p>
+
+              <div class="row" style="margin-top: 16px">
+                <button @click="filterBy('client', sel.client)">Queries from this client</button>
+                <button @click="filterBy('q', sel.name)">Queries for this domain</button>
+              </div>
+            </div>
+          </template>
+        </aside>
 
       </section>
     </template>

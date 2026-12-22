@@ -62,6 +62,25 @@ th { font-weight: 500; color: var(--muted); font-size: 12px; text-transform: upp
 tr:last-child td { border-bottom: none; }
 td.actions { text-align: right; white-space: nowrap; }
 .table-wrap { overflow-x: auto; }
+.nowrap { white-space: nowrap; }
+table.querylog tr.clickable { cursor: pointer; }
+table.querylog tr.clickable:hover td { background: var(--bg); }
+table.querylog tr.selected td { background: var(--badge); }
+table.querylog td > button.link { padding-left: 0; padding-right: 0; }
+table.querylog .response { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+table.querylog .summary { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.drawer-backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.3); z-index: 20; }
+.drawer {
+  position: fixed; top: 0; right: 0; bottom: 0; width: min(440px, 100vw); z-index: 21;
+  background: var(--card); border-left: 1px solid var(--border); box-shadow: -4px 0 16px rgba(0, 0, 0, 0.15);
+  padding: 20px; overflow-y: auto;
+}
+.drawer h2 { margin: 0; }
+.drawer h3 { margin-top: 20px; padding-top: 12px; border-top: 1px solid var(--border); }
+dl.details { display: grid; grid-template-columns: 130px 1fr; gap: 8px 12px; margin: 12px 0 0; }
+dl.details dt { color: var(--muted); }
+dl.details dd { margin: 0; word-break: break-word; }
+dl.details .answer { margin-bottom: 4px; }
 
 form.grid {
   display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; align-items: end;

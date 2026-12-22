@@ -533,9 +533,48 @@ document.addEventListener("alpine:init", () => {
     more: false,
     busy: false,
     live: true,
-    f: { q: "", client: "", type: "" },
+    f: { q: "", client: "", type: "", rcode: "" },
     types: ["A", "AAAA", "CNAME", "MX", "TXT", "PTR", "SRV", "NS", "SOA", "HTTPS", "SVCB", "ANY"],
+    responses: [
+      ["NOERROR", "NOERROR"], ["NXDOMAIN", "NXDOMAIN"], ["SERVFAIL", "SERVFAIL"],
+      ["REFUSED", "REFUSED"], ["cached", "Served from cache"],
+    ],
     settings: {},
+    sel: null,
+
+    get filtered() { return this.f.q || this.f.client || this.f.type || this.f.rcode; },
+    clearFilters() { this.f = { q: "", client: "", type: "", rcode: "" }; this.load(); },
+    filterBy(field, value) { this.f[field] = value; this.sel = null; this.load(); },
+
+    rcodeClass(r) { return r === "NOERROR" ? "ok" : r === "NXDOMAIN" ? "warn" : "err"; },
+    rcodeText(r) {
+      return {
+        NOERROR: "No error", NXDOMAIN: "Name doesn't exist", SERVFAIL: "Server failure",
+        REFUSED: "Refused", FORMERR: "Malformed query", NOTIMP: "Not implemented",
+      }[r] || "";
+    },
+    protocolText(p) {
+      return {
+        udp: "Plain DNS (UDP)", tcp: "Plain DNS (TCP)", dot: "DNS-over-TLS", doh: "DNS-over-HTTPS",
+        doq: "DNS-over-QUIC", "doh-proxy": "DNS-over-HTTPS via reverse proxy",
+      }[p] || "Plain DNS";
+    },
+    sourceText(s) {
+      return { cache: "Cache", local: "Zone on this server", forwarder: "Forwarder", recursion: "Recursion" }[s] || "Unknown";
+    },
+    elapsed(us) {
+      if (!us) return "<0.01 ms";
+      return us < 1000 ? (us / 1000).toFixed(2) + " ms" : Math.round(us / 1000) + " ms";
+    },
+    summary(e) {
+      const a = e.answers || [];
+      if (!a.length) return "";
+      return a[0].value + (a.length > 1 ? "  +" + (a.length - 1) : "");
+    },
+    clock(ts) {
+      return new Date(ts).toLocaleTimeString([], { hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit", fractionalSecondDigits: 3 });
+    },
+    day(ts) { return new Date(ts).toLocaleDateString([], { dateStyle: "medium" }); },
 
     updated: null,
     paged: false,
@@ -561,6 +600,7 @@ document.addEventListener("alpine:init", () => {
       if (this.f.q) p.set("q", this.f.q);
       if (this.f.client) p.set("client", this.f.client);
       if (this.f.type) p.set("type", this.f.type);
+      if (this.f.rcode) p.set("rcode", this.f.rcode);
       return "api/querylog?" + p;
     },
 
