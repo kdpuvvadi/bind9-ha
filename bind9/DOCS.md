@@ -37,6 +37,16 @@ or Pi-hole) is already using it, change one of the port mappings on the
 
 ## Configuration
 
+Everything can be configured on the app's **Settings** page:
+
+- **App options** (the table below) are saved to the app's configuration, so
+  the **Configuration** tab stays in sync. They apply after a restart:
+  **Save and restart** does both, and DNS is unavailable for a few seconds.
+- **Cache & TTL** and **Query log** settings apply immediately, without a
+  restart.
+
+You can still edit the app options on the **Configuration** tab.
+
 | Option | Default | Description |
 | --- | --- | --- |
 | `forwarders` | `1.1.1.1`, `9.9.9.9` | Upstream resolvers. If empty, the server resolves from the root servers. |
@@ -57,8 +67,8 @@ or Pi-hole) is already using it, change one of the port mappings on the
 | `certfile` | `fullchain.pem` | Certificate in Home Assistant's `/ssl` folder. |
 | `keyfile` | `privkey.pem` | Private key in Home Assistant's `/ssl` folder. |
 
-Zones, records, cache settings and TTL overrides are not app options. They live
-in the web UI and are stored in `/data/store.json`, which is included in Home
+Zones, records, cache and query log settings, and TTL overrides are not app
+options. They live in the web UI and are stored in `/data/store.json`, which is included in Home
 Assistant backups.
 
 ## Automatic PTR records
@@ -83,7 +93,7 @@ auto PTR from scratch.
 The **Cache** page can flush the whole cache, flush a single name (optionally
 including everything below it), and search the cache.
 
-**Global settings** map directly to BIND options: maximum TTL, maximum
+The global cache settings, under **Settings → Cache & TTL**, map directly to BIND options: maximum TTL, maximum
 negative TTL, minimum TTL, minimum negative TTL, maximum cache size and
 serve-stale. BIND caps the global minimum TTL at 90 seconds.
 
@@ -110,7 +120,7 @@ type and flags. It updates live every 3 seconds. You can filter by text,
 client IP or record type, and click a client or name to filter on it.
 **Load older** pages back through history.
 
-Under **Query log settings** you can turn logging off and choose how many days
+Under **Settings → Query log** you can turn logging off and choose how many days
 to keep (1–365, default 7). Logs are stored in `/data/querylog` as one file per
 day, and days older than the retention period are deleted automatically.
 **Delete all logs** removes them immediately. Only queries are logged, not
@@ -129,7 +139,8 @@ Encrypt or DuckDNS app), the server can reuse it for encrypted DNS:
 
 1. Make sure the certificate and key are in `/ssl` (`fullchain.pem` and
    `privkey.pem` by default), or set `certfile` and `keyfile`.
-2. Turn on the protocols you want and restart the app.
+2. Turn on the protocols you want under **Settings → Encrypted DNS** and
+   choose **Save and restart**.
 3. For DNS over HTTPS, set a free host port for `443/tcp` on the **Network**
    tab. It is off by default because the host's port 443 is often used by
    another app, such as a reverse proxy.

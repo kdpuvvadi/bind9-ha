@@ -1,5 +1,5 @@
 name: BIND9 DNS Server
-version: "0.3.0"
+version: "0.4.0"
 slug: bind9
 description: BIND9 DNS server with zone management, automatic PTR records and TTL overrides
 url: https://www.isc.org/bind/

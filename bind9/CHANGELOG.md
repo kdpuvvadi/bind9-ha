@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.0
+
+- New **Settings** page that brings everything together: upstream DNS, access
+  control, cache and TTL, query log, reverse DNS, sensors, encrypted DNS and
+  logging. App options are saved to the app's configuration, and **Save and
+  restart** applies them. Cache and query log settings still apply immediately.
+- The cache and query log settings have moved from their pages to the
+  Settings page.
+- If this BIND build can't serve DNS over HTTPS, the Status page now says so.
+
 ## 0.3.0
 
 - DNS over TLS (853/tcp), DNS over HTTPS (`/dns-query`, container port 443)
