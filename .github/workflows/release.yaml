@@ -1,0 +1,96 @@
+name: Release
+
+# Home Assistant reads the app version from bind9/config.yaml, so that file
+# stays the source of truth. When its version changes on main, this tags the
+# commit vX.Y.Z and publishes a GitHub release with the CHANGELOG.md section.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - bind9/config.yaml
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Existing version to (re)publish, e.g. 0.4.2. Defaults to bind9/config.yaml.
+        required: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: bind9/manager/go.mod
+          cache-dependency-path: bind9/manager/go.sum
+      - name: Vet and test
+        working-directory: bind9/manager
+        run: |
+          go vet ./...
+          go test ./...
+
+  release:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Read version
+        id: version
+        run: |
+          v="${{ inputs.version }}"
+          if [ -z "$v" ]; then
+            v=$(sed -nE 's/^version:[[:space:]]*"?([^"]+)"?.*/\1/p' bind9/config.yaml)
+          fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "tag=v$v" >> "$GITHUB_OUTPUT"
+
+      - name: Check for an existing release
+        id: exists
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "${{ steps.version.outputs.tag }}" >/dev/null 2>&1; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+            echo "Release ${{ steps.version.outputs.tag }} already exists."
+          else
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Extract release notes
+        if: steps.exists.outputs.found == 'false'
+        run: |
+          awk -v v="${{ steps.version.outputs.version }}" '
+            $0 == "## " v { on = 1; next }
+            on && /^## / { exit }
+            on { print }
+          ' bind9/CHANGELOG.md > notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then
+            echo "bind9/CHANGELOG.md has no section for ${{ steps.version.outputs.version }}" >&2
+            exit 1
+          fi
+
+      - name: Create tag and release
+        if: steps.exists.outputs.found == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${{ steps.version.outputs.tag }}"
+          if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+            gh release create "$tag" --verify-tag --title "$tag" --notes-file notes.md
+          elif [ -n "${{ inputs.version }}" ]; then
+            echo "Tag $tag does not exist; push it first or omit the version input." >&2
+            exit 1
+          else
+            gh release create "$tag" --target "$GITHUB_SHA" --title "$tag" --notes-file notes.md
+          fi

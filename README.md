@@ -35,3 +35,16 @@ BIND9_DEV=1 BIND9_DATA=/tmp/b9 BIND9_LISTEN=127.0.0.1:8099 go run ./cmd/bind9-ma
 `BIND9_DEV=1` turns off the Ingress-only access check so the UI can be opened
 directly in a browser. Without a local BIND install, validation is skipped
 and reloads fail with a logged error.
+
+## Releasing
+
+1. Add a `## X.Y.Z` section at the top of
+   [`bind9/CHANGELOG.md`](./bind9/CHANGELOG.md).
+2. Set `version: "X.Y.Z"` in [`bind9/config.yaml`](./bind9/config.yaml). Home
+   Assistant reads the version from this file.
+3. Push to `main`. The [Release workflow](./.github/workflows/release.yaml)
+   runs the tests, tags the commit `vX.Y.Z`, and publishes a GitHub release
+   with that changelog section as its notes.
+
+To publish a release for a tag that already exists, run the workflow manually
+and enter the version.
