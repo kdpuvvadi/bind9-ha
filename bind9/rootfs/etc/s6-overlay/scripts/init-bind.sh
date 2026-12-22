@@ -3,9 +3,9 @@
 set -e
 
 bashio::log.info "Rendering BIND configuration..."
-mkdir -p /data/bind/zones /data/bind/keys /data/bind/dynamic /data/bind/cache
+mkdir -p /data/bind/zones /data/bind/keys /data/bind/dynamic /data/bind/cache /data/bind/log /data/querylog
 bind9-manager init
 
 chown -R root:named /data/bind/zones /data/bind/keys
 chmod -R g+rX,o-rwx /data/bind/zones /data/bind/keys
-chown -R named:named /data/bind/dynamic /data/bind/cache
+chown -R named:named /data/bind/dynamic /data/bind/cache /data/bind/log

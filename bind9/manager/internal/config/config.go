@@ -119,6 +119,9 @@ type Paths struct {
 	Keys    string
 	Dynamic string
 	Cache   string
+	Log     string
+	// QueryLog holds the manager's daily query log files.
+	QueryLog string
 }
 
 // NewPaths builds the layout rooted at dataDir. BIND9_DATA overrides the
@@ -129,15 +132,17 @@ func NewPaths(dataDir string) Paths {
 	}
 	bind := filepath.Join(dataDir, "bind")
 	return Paths{
-		Data:    dataDir,
-		Options: filepath.Join(dataDir, "options.json"),
-		Store:   filepath.Join(dataDir, "store.json"),
-		Bind:    bind,
-		Conf:    filepath.Join(bind, "named.conf"),
-		Zones:   filepath.Join(bind, "zones"),
-		Keys:    filepath.Join(bind, "keys"),
-		Dynamic: filepath.Join(bind, "dynamic"),
-		Cache:   filepath.Join(bind, "cache"),
+		Data:     dataDir,
+		Options:  filepath.Join(dataDir, "options.json"),
+		Store:    filepath.Join(dataDir, "store.json"),
+		Bind:     bind,
+		Conf:     filepath.Join(bind, "named.conf"),
+		Zones:    filepath.Join(bind, "zones"),
+		Keys:     filepath.Join(bind, "keys"),
+		Dynamic:  filepath.Join(bind, "dynamic"),
+		Cache:    filepath.Join(bind, "cache"),
+		Log:      filepath.Join(bind, "log"),
+		QueryLog: filepath.Join(dataDir, "querylog"),
 	}
 }
 
@@ -153,12 +158,15 @@ func (p Paths) ZoneFile(zone string) string {
 // RPZFile backs the dynamic TTL override policy zone.
 func (p Paths) RPZFile() string { return filepath.Join(p.Dynamic, "ttl-override.rpz.zone") }
 
+// QueryLogFile is where named writes queries; the manager tails it.
+func (p Paths) QueryLogFile() string { return filepath.Join(p.Log, "queries.log") }
+
 // CacheDump is where `rndc dumpdb -cache` writes.
 func (p Paths) CacheDump() string { return filepath.Join(p.Cache, "cache_dump.db") }
 
 // MkdirAll creates every directory in the layout.
 func (p Paths) MkdirAll() error {
-	for _, d := range []string{p.Bind, p.Zones, p.Keys, p.Dynamic, p.Cache} {
+	for _, d := range []string{p.Bind, p.Zones, p.Keys, p.Dynamic, p.Cache, p.Log, p.QueryLog} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			return err
 		}

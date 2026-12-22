@@ -31,6 +31,8 @@ type confData struct {
 	ForwardOnly    bool
 	DNSSEC         string
 	Cache          store.CacheSettings
+	QueryLog       bool
+	QueryLogFile   string
 	Zones          []confZone
 }
 
@@ -44,6 +46,20 @@ controls {
 
 statistics-channels {
 	inet 127.0.0.1 port 8053 allow { 127.0.0.1; };
+};
+
+// named runs with -f (not -g, which ignores this block). Everything except
+// queries goes to stderr for the app log.
+logging {
+	channel app_log { stderr; severity info; };
+	channel query_log {
+		file "{{.QueryLogFile}}" versions 2 size 20m;
+		severity info;
+		print-time iso8601-utc;
+	};
+	category default { app_log; };
+	category queries { query_log; };
+	category lame-servers { null; };
 };
 
 acl "query_clients" { {{range .AllowQuery}}{{.}}; {{end}}};
@@ -78,6 +94,7 @@ options {
 	stale-answer-enable no;
 {{- end}}
 	response-policy { zone "{{.RPZZone}}"; } break-dnssec yes;
+	querylog {{if .QueryLog}}yes{{else}}no{{end}};
 	version none;
 	hostname none;
 	server-id none;
@@ -136,7 +153,13 @@ func NamedConf(o config.Options, d *store.Data, p config.Paths) (string, error) 
 		ForwardOnly:    o.ForwardOnly,
 		DNSSEC:         dnssec,
 		Cache:          d.Cache,
+		QueryLogFile:   slash(p.QueryLogFile()),
 	}
+	ql := d.QueryLog
+	if ql == (store.QueryLogSettings{}) {
+		ql = store.DefaultQueryLogSettings()
+	}
+	cd.QueryLog = ql.Enabled
 	if cd.Cache == (store.CacheSettings{}) {
 		cd.Cache = store.DefaultCacheSettings()
 	}

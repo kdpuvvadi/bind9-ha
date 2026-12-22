@@ -17,9 +17,22 @@ const (
 
 // Data is the full persisted document.
 type Data struct {
-	Zones     []*Zone       `json:"zones"`
-	Cache     CacheSettings `json:"cache"`
-	Overrides []*Override   `json:"overrides"`
+	Zones     []*Zone          `json:"zones"`
+	Cache     CacheSettings    `json:"cache"`
+	Overrides []*Override      `json:"overrides"`
+	QueryLog  QueryLogSettings `json:"query_log"`
+}
+
+// QueryLogSettings control BIND query logging and how long the manager keeps
+// the daily query log files.
+type QueryLogSettings struct {
+	Enabled       bool `json:"enabled"`
+	RetentionDays int  `json:"retention_days"`
+}
+
+// DefaultQueryLogSettings apply when none have been saved yet.
+func DefaultQueryLogSettings() QueryLogSettings {
+	return QueryLogSettings{Enabled: true, RetentionDays: 7}
 }
 
 // Zone is a primary zone served by named.

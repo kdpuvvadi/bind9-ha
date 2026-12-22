@@ -28,6 +28,9 @@ func TestNamedConf(t *testing.T) {
 		`include "/data/bind/keys/manager.key";`,
 		`response-policy { zone "ttl-override.rpz"; } break-dnssec yes;`,
 		`allow-update { key "manager-key"; };`,
+		"querylog yes;",
+		`file "/data/bind/log/queries.log" versions 2 size 20m;`,
+		"category queries { query_log; };",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in:\n%s", want, out)
