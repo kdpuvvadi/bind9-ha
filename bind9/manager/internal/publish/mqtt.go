@@ -65,9 +65,13 @@ func NewMQTT(svc *supervisor.MQTTService, cmds Commands) (*MQTT, error) {
 		SetOnConnectHandler(m.onConnect)
 	m.client = mqtt.NewClient(opts)
 	tok := m.client.Connect()
-	if !tok.WaitTimeout(15*time.Second) || tok.Error() != nil {
-		m.client.Disconnect(0)
-		return nil, fmt.Errorf("connect to MQTT broker %s:%d: %v", svc.Host, svc.Port, tok.Error())
+	if tok.WaitTimeout(15 * time.Second) {
+		if err := tok.Error(); err != nil {
+			m.client.Disconnect(0)
+			return nil, fmt.Errorf("connect to MQTT broker %s:%d: %w", svc.Host, svc.Port, err)
+		}
+	} else {
+		slog.Warn("MQTT broker not reachable yet, retrying in the background", "host", svc.Host, "port", svc.Port)
 	}
 	return m, nil
 }

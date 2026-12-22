@@ -32,6 +32,7 @@ type Server struct {
 	Overrides  *override.Engine
 	RNDC       *bind.RNDC
 	Monitor    *monitor.Monitor
+	Publisher  string
 	// Context bounds background work started by handlers.
 	Context context.Context
 

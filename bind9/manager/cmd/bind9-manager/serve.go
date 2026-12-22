@@ -16,6 +16,7 @@ import (
 	"bind9-manager/internal/config"
 	"bind9-manager/internal/monitor"
 	"bind9-manager/internal/override"
+	"bind9-manager/internal/publish"
 	"bind9-manager/internal/render"
 	"bind9-manager/internal/service"
 	"bind9-manager/internal/store"
@@ -80,13 +81,27 @@ func serve(opts config.Options, paths config.Paths) error {
 		Overrides:   engine,
 		Interval:    time.Duration(opts.PublishInterval) * time.Second,
 	}
+	pub := publish.Setup(opts.SensorMode, sup, publish.Commands{
+		Reload:     rndc.Reload,
+		FlushCache: cacheCtl.FlushAll,
+	})
+	publisherMode := "off"
+	if pub != nil {
+		publisherMode = pub.Mode()
+		defer pub.Close()
+		mon.OnSnapshot(func(s monitor.Snapshot) {
+			if err := pub.Publish(s); err != nil {
+				slog.Warn("publish sensors", "err", err)
+			}
+		})
+	}
 	go mon.Run(ctx)
 	svc.OnChange(func() { mon.Collect(ctx) })
 
 	srv := &api.Server{
 		Svc: svc, Supervisor: sup, Static: web.FS(),
 		Cache: cacheCtl, Overrides: engine, RNDC: rndc,
-		Monitor: mon, Context: ctx,
+		Monitor: mon, Context: ctx, Publisher: publisherMode,
 	}
 	addr := os.Getenv("BIND9_LISTEN")
 	if addr == "" {

@@ -15,6 +15,7 @@ type meta struct {
 	AutoReverseZones bool           `json:"auto_reverse_zones"`
 	Forwarders       []string       `json:"forwarders"`
 	PTRConflicts     []ptr.Conflict `json:"ptr_conflicts"`
+	Publisher        string         `json:"publisher"`
 }
 
 func (s *Server) routeMeta() {
@@ -44,6 +45,7 @@ func (s *Server) getMeta(w http.ResponseWriter, _ *http.Request) {
 		AutoReverseZones: s.Svc.Opts.AutoReverseZones,
 		Forwarders:       s.Svc.Opts.Forwarders,
 		PTRConflicts:     s.Svc.PTRReport().Conflicts,
+		Publisher:        s.Publisher,
 	}
 	writeJSON(w, http.StatusOK, m)
 }
