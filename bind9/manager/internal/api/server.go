@@ -5,11 +5,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
 	"os"
+	"regexp"
+	"strings"
 	"time"
 
 	"bind9-manager/internal/bind"
@@ -58,9 +61,42 @@ func (s *Server) Handler() http.Handler {
 	s.routeStatus()
 	s.routeQueryLog()
 	if s.Static != nil {
-		s.mux.Handle("GET /", http.FileServerFS(s.Static))
+		s.mux.Handle("GET /", s.static())
 	}
 	return logRequests(ingressOnly(s.mux))
+}
+
+var ingressPathRE = regexp.MustCompile(`^/api/hassio_ingress/[A-Za-z0-9_-]+$`)
+
+// static serves files as-is and every other non-API path as index.html, so
+// page URLs like /queries or /zones/home.lan survive a reload. The <base>
+// tag points relative URLs at the Ingress root.
+func (s *Server) static() http.Handler {
+	files := http.FileServerFS(s.Static)
+	index, err := fs.ReadFile(s.Static, "index.html")
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		name := strings.TrimPrefix(r.URL.Path, "/")
+		if strings.HasPrefix(name, "api/") {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
+			return
+		}
+		if st, statErr := fs.Stat(s.Static, name); name != "" && statErr == nil && !st.IsDir() {
+			files.ServeHTTP(w, r)
+			return
+		}
+		if err != nil {
+			http.Error(w, "index.html missing", http.StatusInternalServerError)
+			return
+		}
+		base := "/"
+		if p := r.Header.Get("X-Ingress-Path"); ingressPathRE.MatchString(p) {
+			base = p + "/"
+		}
+		page := strings.Replace(string(index), "<head>", `<head>`+"\n  "+`<base href="`+base+`">`, 1)
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-cache")
+		_, _ = io.WriteString(w, page)
+	})
 }
 
 // ingressOnly rejects requests that do not come through the Ingress proxy.
