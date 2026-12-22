@@ -16,6 +16,7 @@
       <a href="cache" :class="{active: route === 'cache'}">Cache &amp; TTL</a>
       <a href="queries" :class="{active: route === 'querylog'}">Query log</a>
       <a href="status" :class="{active: route === 'status'}">Status</a>
+      <a href="settings" :class="{active: route === 'settings'}">Settings</a>
     </nav>
   </header>
 
@@ -232,6 +233,7 @@
             Raise short upstream TTLs for specific hostnames. An override is a minimum: answers whose TTL is
             already higher are left alone. When an override expires the name is looked up again.
             While active, only A and AAAA answers are served for the hostname; other types (MX, TXT, HTTPS) return no data.
+            Global cache limits are on the <a href="settings">Settings</a> page.
           </p>
           <form class="grid" @submit.prevent="addRule()">
             <label class="wide">Hostname<input x-model.trim="rule.hostname" placeholder="www.example.com" required></label>
@@ -278,23 +280,6 @@
               </tbody>
             </table>
           </div>
-        </div>
-
-        <div class="card">
-          <h2>Global cache settings</h2>
-          <form class="grid" @submit.prevent="saveSettings()">
-            <label>Minimum cache TTL (s, max 90)<input x-model.number="settings.min_cache_ttl" type="number" min="0" max="90"></label>
-            <label>Maximum cache TTL (s)<input x-model.number="settings.max_cache_ttl" type="number" min="0"></label>
-            <label>Minimum negative TTL (s, max 90)<input x-model.number="settings.min_ncache_ttl" type="number" min="0" max="90"></label>
-            <label>Maximum negative TTL (s)<input x-model.number="settings.max_ncache_ttl" type="number" min="0" max="604800"></label>
-            <label>Cache size<input x-model.trim="settings.max_cache_size" placeholder="90%, 512m, unlimited"></label>
-            <label class="check"><input type="checkbox" x-model="settings.serve_stale"> Serve stale answers when upstream is down</label>
-            <label x-show="settings.serve_stale">Keep stale answers for (s)<input x-model.number="settings.max_stale_ttl" type="number" min="0"></label>
-            <button class="primary" :disabled="busy">Save settings</button>
-          </form>
-          <p class="muted small">
-            BIND caps the global minimum TTL at 90 seconds. Use TTL overrides above for longer minimums on specific hostnames.
-          </p>
         </div>
 
         <div class="card">
@@ -381,26 +366,10 @@
             Flags: <span class="mono">+</span> recursion requested, <span class="mono">E</span> EDNS,
             <span class="mono">T</span> TCP, <span class="mono">S</span> signed, <span class="mono">D</span> DNSSEC OK,
             <span class="mono">C</span> checking disabled, <span class="mono">K</span> cookie, <span class="mono">Q</span> DNS over QUIC.
-            Queries are logged, not responses.
+            Queries are logged, not responses. Retention is set on the <a href="settings">Settings</a> page.
           </p>
         </div>
 
-        <div class="card">
-          <h2>Query log settings</h2>
-          <form class="grid" @submit.prevent="saveSettings()">
-            <label class="check"><input type="checkbox" x-model="settings.enabled"> Log queries</label>
-            <label>Keep logs for (days)<input x-model.number="settings.retention_days" type="number" min="1" max="365" required></label>
-            <button class="primary" :disabled="busy">Save settings</button>
-          </form>
-          <div class="row spread" style="margin-top: 12px">
-            <span class="muted small" x-show="settings.usage">
-              Stored: <span x-text="settings.usage && settings.usage.days"></span> day(s),
-              <span x-text="settings.usage && fmtBytes(settings.usage.bytes)"></span><span x-show="settings.usage && settings.usage.oldest">, since <span x-text="settings.usage && settings.usage.oldest"></span></span>
-            </span>
-            <button class="danger" @click="clearLogs()" :disabled="busy">Delete all logs</button>
-          </div>
-          <p class="muted small">Logs older than the retention period are deleted automatically, one file per day.</p>
-        </div>
       </section>
     </template>
 
@@ -468,7 +437,7 @@
               </tbody>
             </table>
           </div>
-          <p class="muted small">Forwarders are set in the app's Configuration tab.</p>
+          <p class="muted small">Forwarders are set on the <a href="settings">Settings</a> page.</p>
         </div>
 
         <div class="card" x-data="{ get e() { return meta.encryption || {} }, get host() { const n = (this.e.cert && this.e.cert.names) || []; return n.find(x => !x.startsWith('*.')) || n[0] || 'your-host' } }">
@@ -489,8 +458,7 @@
             expires <span x-text="e.cert && fmtTime(e.cert.not_after)"></span>.
           </p>
           <p class="muted small">
-            Turn on <span class="mono">dot</span>, <span class="mono">doh</span> or <span class="mono">doq</span> in the app's
-            Configuration tab. They use Home Assistant's certificate from <span class="mono">/ssl</span>, so clients must use a
+            Enable them on the <a href="settings">Settings</a> page. They use Home Assistant's certificate from <span class="mono">/ssl</span>, so clients must use a
             name on that certificate, and that name must resolve to this server.
           </p>
         </div>
@@ -506,7 +474,154 @@
           </p>
         </div>
       </section>
-    </template>  </main>
+    </template>
+
+    <template x-if="route === 'settings'">
+      <section x-data="settingsPage">
+        <div class="alert" x-show="restarting">Restarting the app&hellip; this page reloads when it is back.</div>
+        <div class="alert row spread" x-show="restartRequired && !dirty && !restarting">
+          <span>Saved app settings apply after a restart.</span>
+          <button class="primary" @click="restart()" :disabled="busy || !supervised">Restart now</button>
+        </div>
+
+        <template x-if="o">
+          <div>
+            <div class="card">
+              <h2>Upstream DNS <span class="badge">restart</span></h2>
+              <form class="grid" @submit.prevent>
+                <label class="wide">Forwarders, one per line (empty resolves from the root servers)
+                  <textarea class="mono" :value="o.forwarders.join('\n')" @change="o.forwarders = lines($event.target.value)" placeholder="1.1.1.1"></textarea>
+                </label>
+                <label>DNSSEC validation
+                  <select x-model="o.dnssec_validation">
+                    <option value="auto">auto</option><option value="yes">yes</option><option value="no">no</option>
+                  </select>
+                </label>
+                <label class="check"><input type="checkbox" x-model="o.forward_only"> Forward only (never recurse)</label>
+              </form>
+            </div>
+
+            <div class="card">
+              <h2>Access control <span class="badge">restart</span></h2>
+              <form class="grid" @submit.prevent>
+                <label class="wide">Allow queries from (CIDRs, addresses, any, localnets)
+                  <textarea class="mono" :value="o.allow_query.join('\n')" @change="o.allow_query = lines($event.target.value)" placeholder="any"></textarea>
+                </label>
+                <label class="wide">Allow recursion from
+                  <textarea class="mono" :value="o.allow_recursion.join('\n')" @change="o.allow_recursion = lines($event.target.value)" placeholder="192.168.0.0/16"></textarea>
+                </label>
+              </form>
+              <p class="muted small">Clients outside "allow recursion" only get answers for zones hosted here.</p>
+            </div>
+          </div>
+        </template>
+
+        <div class="card">
+          <h2>Cache &amp; TTL <span class="badge ok">instant</span></h2>
+          <form class="grid" @submit.prevent="saveCache()">
+            <label>Minimum cache TTL (s, max 90)<input x-model.number="cache.min_cache_ttl" type="number" min="0" max="90"></label>
+            <label>Maximum cache TTL (s)<input x-model.number="cache.max_cache_ttl" type="number" min="0"></label>
+            <label>Minimum negative TTL (s, max 90)<input x-model.number="cache.min_ncache_ttl" type="number" min="0" max="90"></label>
+            <label>Maximum negative TTL (s)<input x-model.number="cache.max_ncache_ttl" type="number" min="0" max="604800"></label>
+            <label>Cache size<input x-model.trim="cache.max_cache_size" placeholder="90%, 512m, unlimited"></label>
+            <label class="check"><input type="checkbox" x-model="cache.serve_stale"> Serve stale answers when upstream is down</label>
+            <label x-show="cache.serve_stale">Keep stale answers for (s)<input x-model.number="cache.max_stale_ttl" type="number" min="0"></label>
+            <button class="primary" :disabled="busy">Save cache settings</button>
+          </form>
+          <p class="muted small">
+            BIND caps the global minimum TTL at 90 seconds. For longer minimums on specific hostnames, use
+            <a href="cache">TTL overrides</a>.
+          </p>
+        </div>
+
+        <div class="card">
+          <h2>Query log <span class="badge ok">instant</span></h2>
+          <form class="grid" @submit.prevent="saveQueryLog()">
+            <label class="check"><input type="checkbox" x-model="ql.enabled"> Log queries</label>
+            <label>Keep logs for (days)<input x-model.number="ql.retention_days" type="number" min="1" max="365" required></label>
+            <button class="primary" :disabled="busy">Save query log settings</button>
+          </form>
+          <div class="row spread" style="margin-top: 12px">
+            <span class="muted small" x-show="ql.usage">
+              Stored: <span x-text="ql.usage && ql.usage.days"></span> day(s),
+              <span x-text="ql.usage && fmtBytes(ql.usage.bytes)"></span><span x-show="ql.usage && ql.usage.oldest">, since <span x-text="ql.usage && ql.usage.oldest"></span></span>
+            </span>
+            <button class="danger" @click="clearLogs()" :disabled="busy">Delete all logs</button>
+          </div>
+        </div>
+
+        <template x-if="o">
+          <div>
+            <div class="card">
+              <h2>Reverse DNS <span class="badge">restart</span></h2>
+              <form class="grid" @submit.prevent>
+                <label class="check"><input type="checkbox" x-model="o.auto_ptr"> Automatic PTR records</label>
+                <label class="check"><input type="checkbox" x-model="o.auto_reverse_zones"> Create reverse zones</label>
+                <label>IPv4 reverse zone size
+                  <select x-model.number="o.reverse_v4_prefix">
+                    <option :value="8" :selected="o.reverse_v4_prefix == 8">/8</option>
+                    <option :value="16" :selected="o.reverse_v4_prefix == 16">/16</option>
+                    <option :value="24" :selected="o.reverse_v4_prefix == 24">/24</option>
+                  </select>
+                </label>
+                <label>IPv6 reverse zone size (multiple of 4)<input x-model.number="o.reverse_v6_prefix" type="number" min="4" max="124" step="4"></label>
+              </form>
+            </div>
+
+            <div class="card">
+              <h2>Home Assistant sensors <span class="badge">restart</span></h2>
+              <form class="grid" @submit.prevent>
+                <label>Publishing mode
+                  <select x-model="o.sensor_mode">
+                    <option value="auto">auto (MQTT, else REST)</option>
+                    <option value="mqtt">MQTT</option>
+                    <option value="rest">REST</option>
+                    <option value="off">off</option>
+                  </select>
+                </label>
+                <label>Update interval (s)<input x-model.number="o.publish_interval" type="number" min="10" max="3600"></label>
+              </form>
+              <p class="muted small">Currently publishing via <span class="badge info" x-text="meta.publisher || 'off'"></span></p>
+            </div>
+
+            <div class="card">
+              <h2>Encrypted DNS <span class="badge">restart</span></h2>
+              <form class="grid" @submit.prevent>
+                <label class="check"><input type="checkbox" x-model="o.dot"> DNS over TLS (853/tcp)</label>
+                <label class="check"><input type="checkbox" x-model="o.doh"> DNS over HTTPS (443/tcp)</label>
+                <label class="check"><input type="checkbox" x-model="o.doq"> DNS over QUIC (853/udp)</label>
+                <label>Certificate file in /ssl<input x-model.trim="o.certfile" class="mono"></label>
+                <label>Key file in /ssl<input x-model.trim="o.keyfile" class="mono"></label>
+              </form>
+              <p class="muted small">
+                Uses Home Assistant's certificate. For DNS over HTTPS, also set a host port for 443/tcp on the app's
+                Network tab. Active endpoints are listed on the <a href="status">Status</a> page.
+              </p>
+            </div>
+
+            <div class="card">
+              <h2>Logging <span class="badge">restart</span></h2>
+              <form class="grid" @submit.prevent>
+                <label>Manager log level
+                  <select x-model="o.log_level">
+                    <option value="debug">debug</option><option value="info">info</option>
+                    <option value="warning">warning</option><option value="error">error</option>
+                  </select>
+                </label>
+              </form>
+            </div>
+          </div>
+        </template>
+
+        <div class="savebar" x-show="dirty" x-transition>
+          <span class="grow">Unsaved app settings. They are saved to the app's configuration and apply after a restart.</span>
+          <button @click="discard()" :disabled="busy">Discard</button>
+          <button @click="saveOptions(false)" :disabled="busy">Save</button>
+          <button class="primary" @click="saveOptions(true)" :disabled="busy || !supervised">Save and restart</button>
+        </div>
+      </section>
+    </template>
+  </main>
 
   <div class="toast" :class="{err: toast && toast.kind === 'err'}" x-show="toast" x-transition x-text="toast && toast.msg"></div>
 </body>

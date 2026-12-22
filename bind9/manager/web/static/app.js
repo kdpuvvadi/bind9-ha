@@ -52,7 +52,7 @@ function fmtUntil(ts) {
 // Routing uses real paths under the Ingress base (set by the server in
 // <base href>), mirrored into Home Assistant's address bar so a browser
 // refresh reopens the same page: /<panel>/queries, /<panel>/zones/home.lan.
-const ROUTES = { "": "zones", zones: "zones", cache: "cache", queries: "querylog", status: "status" };
+const ROUTES = { "": "zones", zones: "zones", cache: "cache", queries: "querylog", status: "status", settings: "settings" };
 
 function basePath() {
   return new URL(document.baseURI).pathname.replace(/\/?$/, "/");
@@ -340,7 +340,6 @@ document.addEventListener("alpine:init", () => {
 
   Alpine.data("cachePage", () => ({
     busy: false,
-    settings: {},
     overrides: [],
     rule: { hostname: "", min_ttl: 3600 },
     editId: null,
@@ -350,7 +349,6 @@ document.addEventListener("alpine:init", () => {
     results: null,
 
     init() {
-      this.loadSettings();
       this.loadOverrides();
       this._poll = setInterval(() => this.loadOverrides(), 10000);
     },
@@ -370,21 +368,12 @@ document.addEventListener("alpine:init", () => {
       }
     },
 
-    async loadSettings() {
-      try { this.settings = await api("GET", "api/cache/settings"); } catch (e) { this.notify(e.message, "err"); }
-    },
-
     async loadOverrides() {
       try { this.overrides = await api("GET", "api/overrides"); } catch (e) { /* keep last list */ }
     },
 
     stateClass(s) {
       return { override: "ok", passthrough: "info", stale: "warn", error: "err", pending: "", disabled: "" }[s] || "";
-    },
-
-    async saveSettings() {
-      const out = await this.run(() => api("PUT", "api/cache/settings", this.settings), "Cache settings applied");
-      if (out) this.settings = out;
     },
 
     async flushAll() {
@@ -531,13 +520,55 @@ document.addEventListener("alpine:init", () => {
     async loadSettings() {
       try { this.settings = await api("GET", "api/querylog/settings"); } catch (e) { this.notify(e.message, "err"); }
     },
+  }));
 
-    async saveSettings() {
+  // App options are saved through the Supervisor and apply on restart;
+  // cache and query log settings live in the store and apply immediately.
+  Alpine.data("settingsPage", () => ({
+    o: null,
+    saved: "",
+    restartRequired: false,
+    supervised: true,
+    restarting: false,
+    busy: false,
+    cache: {},
+    ql: {},
+
+    init() {
+      this.loadOptions();
+      this.loadCache();
+      this.loadQueryLog();
+    },
+
+    get dirty() { return this.o !== null && JSON.stringify(this.o) !== this.saved; },
+
+    setView(v) {
+      this.o = v.options;
+      this.saved = JSON.stringify(v.options);
+      this.restartRequired = v.restart_required;
+      this.supervised = v.supervised;
+    },
+
+    lines(text) { return text.split(/[\n,]+/).map(s => s.trim()).filter(Boolean); },
+
+    async loadOptions() {
+      try { this.setView(await api("GET", "api/settings/options")); } catch (e) { this.notify(e.message, "err"); }
+    },
+
+    async loadCache() {
+      try { this.cache = await api("GET", "api/cache/settings"); } catch (e) { this.notify(e.message, "err"); }
+    },
+
+    async loadQueryLog() {
+      try { this.ql = await api("GET", "api/querylog/settings"); } catch (e) { this.notify(e.message, "err"); }
+    },
+
+    async run(fn, okMsg) {
       this.busy = true;
       try {
-        const { enabled, retention_days } = this.settings;
-        this.settings = await api("PUT", "api/querylog/settings", { enabled, retention_days });
-        this.notify("Query log settings saved");
+        const out = await fn();
+        if (okMsg) this.notify(okMsg);
+        return out;
       } catch (e) {
         this.notify(e.message, "err");
       } finally {
@@ -545,20 +576,43 @@ document.addEventListener("alpine:init", () => {
       }
     },
 
+    discard() { this.o = JSON.parse(this.saved); },
+
+    async saveOptions(restart) {
+      const v = await this.run(() => api("PUT", "api/settings/options", this.o), restart ? null : "Saved. Restart the app to apply.");
+      if (!v) return;
+      this.setView(v);
+      if (restart) await this.restart(true);
+    },
+
+    async restart(skipConfirm) {
+      if (!skipConfirm && !confirm("Restart the app now? DNS is unavailable for a few seconds.")) return;
+      const ok = await this.run(() => api("POST", "api/settings/restart"));
+      if (!ok) return;
+      this.restarting = true;
+      await new Promise(r => setTimeout(r, 4000));
+      for (let i = 0; i < 60; i++) {
+        try { await api("GET", "api/settings/options"); location.reload(); return; } catch { /* still restarting */ }
+        await new Promise(r => setTimeout(r, 2000));
+      }
+      this.restarting = false;
+      this.notify("The app did not come back; check its log in Home Assistant", "err");
+    },
+
+    async saveCache() {
+      const out = await this.run(() => api("PUT", "api/cache/settings", this.cache), "Cache settings applied");
+      if (out) this.cache = out;
+    },
+
+    async saveQueryLog() {
+      const { enabled, retention_days } = this.ql;
+      const out = await this.run(() => api("PUT", "api/querylog/settings", { enabled, retention_days }), "Query log settings saved");
+      if (out) this.ql = out;
+    },
+
     async clearLogs() {
       if (!confirm("Delete all stored query logs?")) return;
-      this.busy = true;
-      try {
-        await api("DELETE", "api/querylog");
-        this.entries = [];
-        this.more = false;
-        this.notify("Query logs deleted");
-        await this.loadSettings();
-      } catch (e) {
-        this.notify(e.message, "err");
-      } finally {
-        this.busy = false;
-      }
+      if (await this.run(() => api("DELETE", "api/querylog"), "Query logs deleted")) await this.loadQueryLog();
     },
   }));
 
