@@ -17,6 +17,7 @@ sidebar.
   search cache contents, and tune cache limits and serve-stale behaviour.
 - Per-hostname TTL overrides for names this server doesn't manage, such as
   `google.com`.
+- A searchable query log with configurable retention.
 - Home Assistant entities for server status, zones, upstream servers and query
   statistics, plus buttons to reload BIND and flush the cache.
 
@@ -95,6 +96,19 @@ TTL for that name.
 - Overrides cover A and AAAA records only. Answers rewritten by an override are
   not DNSSEC validated for clients.
 - Flushing a name from the cache also refreshes any override that matches it.
+
+## Query log
+
+The **Query log** page lists the queries BIND receives: time, client, name,
+type and flags. It updates live every 5 seconds. You can filter by text,
+client IP or record type, and click a client or name to filter on it.
+**Load older** pages back through history.
+
+Under **Query log settings** you can turn logging off and choose how many days
+to keep (1–365, default 7). Logs are stored in `/data/querylog` as one file per
+day, and days older than the retention period are deleted automatically.
+**Delete all logs** removes them immediately. Only queries are logged, not
+responses, and query logs are included in Home Assistant backups.
 
 ## Home Assistant entities
 
