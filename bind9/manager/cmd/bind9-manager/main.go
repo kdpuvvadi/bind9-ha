@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"sync"
 	"time"
 
 	"bind9-manager/internal/bind"
@@ -25,9 +26,9 @@ func main() {
 		os.Exit(1)
 	}
 	setupLogging(opts.LogLevel)
-	if opts.DoH && !bind.SupportsDoH() {
-		slog.Error("this BIND build has no DNS-over-HTTPS support; doh is disabled")
-		opts.DoH = false
+	render.DoHSupported = sync.OnceValue(bind.SupportsDoH)
+	if opts.DoH && !render.DoHSupported() {
+		slog.Error("this BIND build has no DNS-over-HTTPS support; doh is ignored")
 	}
 	switch os.Args[1] {
 	case "init":

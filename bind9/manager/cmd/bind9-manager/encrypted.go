@@ -39,7 +39,10 @@ func (e *encryption) Status() tlscert.Status {
 		return st
 	}
 	st.Cert = &info
-	st.DoT, st.DoH = e.opts.DoT, e.opts.DoH
+	st.DoT, st.DoH = e.opts.DoT, e.opts.DoH && render.DoHSupported()
+	if e.opts.DoH && !st.DoH {
+		st.Error = "This BIND build has no DNS-over-HTTPS support."
+	}
 	e.mu.Lock()
 	st.DoQ = e.doqUp
 	if e.doqErr != "" {

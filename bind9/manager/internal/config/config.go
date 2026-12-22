@@ -115,12 +115,36 @@ func (o Options) Validate() error {
 	if o.ReverseV6Prefix < 4 || o.ReverseV6Prefix > 124 || o.ReverseV6Prefix%4 != 0 {
 		return fmt.Errorf("reverse_v6_prefix must be a multiple of 4 between 4 and 124")
 	}
+	if !oneOf(o.DNSSECValidation, "auto", "yes", "no") {
+		return fmt.Errorf("dnssec_validation must be auto, yes or no")
+	}
+	if !oneOf(o.SensorMode, "auto", "mqtt", "rest", "off") {
+		return fmt.Errorf("sensor_mode must be auto, mqtt, rest or off")
+	}
+	if !oneOf(o.LogLevel, "debug", "info", "warning", "error") {
+		return fmt.Errorf("log_level must be debug, info, warning or error")
+	}
+	if o.PublishInterval < 10 || o.PublishInterval > 3600 {
+		return fmt.Errorf("publish_interval must be between 10 and 3600 seconds")
+	}
+	if o.CertFile == "" || o.KeyFile == "" {
+		return fmt.Errorf("certfile and keyfile are required")
+	}
 	for _, f := range []string{o.CertFile, o.KeyFile} {
 		if strings.Contains(f, "..") || filepath.IsAbs(f) {
 			return fmt.Errorf("certfile and keyfile must be names inside /ssl")
 		}
 	}
 	return nil
+}
+
+func oneOf(v string, allowed ...string) bool {
+	for _, a := range allowed {
+		if v == a {
+			return true
+		}
+	}
+	return false
 }
 
 // Paths is the on-disk layout under the app's /data volume.

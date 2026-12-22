@@ -98,6 +98,28 @@ func (c *Client) SetState(entityID string, state any, attrs map[string]any) erro
 	return c.do(http.MethodPost, "/core/api/states/"+entityID, body, nil)
 }
 
+// Options returns the app options saved in the Supervisor. They can differ
+// from /data/options.json until the app restarts.
+func (c *Client) Options() (json.RawMessage, error) {
+	var resp envelope[struct {
+		Options json.RawMessage `json:"options"`
+	}]
+	if err := c.do(http.MethodGet, "/addons/self/info", nil, &resp); err != nil {
+		return nil, err
+	}
+	return resp.Data.Options, nil
+}
+
+// SetOptions replaces the app options. They apply on the next restart.
+func (c *Client) SetOptions(opts any) error {
+	return c.do(http.MethodPost, "/addons/self/options", map[string]any{"options": opts}, nil)
+}
+
+// Restart asks the Supervisor to restart this app.
+func (c *Client) Restart() error {
+	return c.do(http.MethodPost, "/addons/self/restart", nil, nil)
+}
+
 // PrimaryAddresses returns the host's primary interface addresses without
 // prefix lengths, IPv4 first.
 func (c *Client) PrimaryAddresses() ([]string, error) {

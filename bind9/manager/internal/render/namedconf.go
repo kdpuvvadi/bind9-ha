@@ -45,6 +45,9 @@ type confData struct {
 // uses to forward queries. It is not 127.0.0.1, so TTL overrides apply.
 const DoQRelay = "127.0.0.2"
 
+// DoHSupported reports whether named can serve DNS over HTTPS.
+var DoHSupported = func() bool { return true }
+
 var confTmpl = template.Must(template.New("named.conf").Parse(`// Managed by bind9-manager. Manual edits are overwritten.
 include "{{.RNDCKey}}";
 include "{{.ManagerKey}}";
@@ -188,7 +191,7 @@ func NamedConf(o config.Options, d *store.Data, p config.Paths) (string, error) 
 		TLSKey:         slash(p.TLSKey()),
 	}
 	if (o.DoT || o.DoH) && fileExists(p.TLSCert()) && fileExists(p.TLSKey()) {
-		cd.DoT, cd.DoH = o.DoT, o.DoH
+		cd.DoT, cd.DoH = o.DoT, o.DoH && DoHSupported()
 	}
 	if o.DoQ {
 		// The QUIC listener enforces the configured ACLs itself.
