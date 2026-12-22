@@ -380,7 +380,7 @@
           <p class="muted small">
             Flags: <span class="mono">+</span> recursion requested, <span class="mono">E</span> EDNS,
             <span class="mono">T</span> TCP, <span class="mono">S</span> signed, <span class="mono">D</span> DNSSEC OK,
-            <span class="mono">C</span> checking disabled, <span class="mono">K</span> cookie.
+            <span class="mono">C</span> checking disabled, <span class="mono">K</span> cookie, <span class="mono">Q</span> DNS over QUIC.
             Queries are logged, not responses.
           </p>
         </div>
@@ -469,6 +469,30 @@
             </table>
           </div>
           <p class="muted small">Forwarders are set in the app's Configuration tab.</p>
+        </div>
+
+        <div class="card" x-data="{ get e() { return meta.encryption || {} }, get host() { const n = (this.e.cert && this.e.cert.names) || []; return n.find(x => !x.startsWith('*.')) || n[0] || 'your-host' } }">
+          <h2>Encrypted DNS</h2>
+          <div class="alert err" x-show="e.error" x-text="e.error"></div>
+          <div class="table-wrap" x-show="e.dot || e.doh || e.doq">
+            <table>
+              <thead><tr><th>Protocol</th><th>Address</th><th>Port</th></tr></thead>
+              <tbody>
+                <tr x-show="e.dot"><td>DNS over TLS</td><td class="mono" x-text="host"></td><td>853/tcp</td></tr>
+                <tr x-show="e.doh"><td>DNS over HTTPS</td><td class="mono" x-text="'https://' + host + '/dns-query'"></td><td>443/tcp, mapped in the Network tab</td></tr>
+                <tr x-show="e.doq"><td>DNS over QUIC</td><td class="mono" x-text="'quic://' + host"></td><td>853/udp</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="small" x-show="e.cert">
+            Certificate for <span class="mono" x-text="(e.cert && e.cert.names || []).join(', ')"></span>,
+            expires <span x-text="e.cert && fmtTime(e.cert.not_after)"></span>.
+          </p>
+          <p class="muted small">
+            Turn on <span class="mono">dot</span>, <span class="mono">doh</span> or <span class="mono">doq</span> in the app's
+            Configuration tab. They use Home Assistant's certificate from <span class="mono">/ssl</span>, so clients must use a
+            name on that certificate, and that name must resolve to this server.
+          </p>
         </div>
 
         <div class="card">
