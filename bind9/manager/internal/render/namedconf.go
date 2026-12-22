@@ -27,6 +27,7 @@ type confData struct {
 	Forwarders     []string
 	ForwardOnly    bool
 	DNSSEC         string
+	Cache          store.CacheSettings
 	Zones          []confZone
 }
 
@@ -58,6 +59,19 @@ options {
 {{- if .Forwarders}}
 	forwarders { {{range .Forwarders}}{{.}}; {{end}}};
 	forward {{if .ForwardOnly}}only{{else}}first{{end}};
+{{- end}}
+	min-cache-ttl {{.Cache.MinCacheTTL}};
+	max-cache-ttl {{.Cache.MaxCacheTTL}};
+	min-ncache-ttl {{.Cache.MinNCacheTTL}};
+	max-ncache-ttl {{.Cache.MaxNCacheTTL}};
+	max-cache-size {{.Cache.MaxCacheSize}};
+{{- if .Cache.ServeStale}}
+	stale-cache-enable yes;
+	stale-answer-enable yes;
+	max-stale-ttl {{.Cache.MaxStaleTTL}};
+{{- else}}
+	stale-cache-enable no;
+	stale-answer-enable no;
 {{- end}}
 	version none;
 	hostname none;
@@ -102,6 +116,13 @@ func NamedConf(o config.Options, d *store.Data, p config.Paths) (string, error) 
 		Forwarders:     forwarders,
 		ForwardOnly:    o.ForwardOnly,
 		DNSSEC:         dnssec,
+		Cache:          d.Cache,
+	}
+	if cd.Cache == (store.CacheSettings{}) {
+		cd.Cache = store.DefaultCacheSettings()
+	}
+	if err := ValidateCache(cd.Cache); err != nil {
+		return "", err
 	}
 	for _, z := range d.Zones {
 		cd.Zones = append(cd.Zones, confZone{Name: z.Name, File: slash(p.ZoneFile(z.Name))})
