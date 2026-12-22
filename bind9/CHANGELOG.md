@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.1
+
+- Total queries (and the NXDOMAIN and SERVFAIL rates) now count only DNS
+  queries, not dynamic updates or zone transfers.
+- The status page labels the total as counted since BIND started.
+
 ## 0.2.0
 
 - Query log page with live updates, filters and paging.
