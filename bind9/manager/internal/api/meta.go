@@ -1,0 +1,43 @@
+package api
+
+import (
+	"net/http"
+
+	"bind9-manager/internal/ptr"
+	"bind9-manager/internal/service"
+)
+
+type meta struct {
+	RecordTypes      []string       `json:"record_types"`
+	ServerAddresses  []string       `json:"server_addresses"`
+	AutoPTR          bool           `json:"auto_ptr"`
+	AutoReverseZones bool           `json:"auto_reverse_zones"`
+	Forwarders       []string       `json:"forwarders"`
+	PTRConflicts     []ptr.Conflict `json:"ptr_conflicts"`
+}
+
+func (s *Server) routeMeta() {
+	s.mux.HandleFunc("GET /api/meta", s.getMeta)
+	s.mux.HandleFunc("POST /api/actions/regenerate-ptr", s.regeneratePTR)
+}
+
+func (s *Server) getMeta(w http.ResponseWriter, _ *http.Request) {
+	addrs, _ := s.Supervisor.PrimaryAddresses()
+	m := meta{
+		RecordTypes:      service.RecordTypes,
+		ServerAddresses:  addrs,
+		AutoPTR:          s.Svc.Opts.AutoPTR,
+		AutoReverseZones: s.Svc.Opts.AutoReverseZones,
+		Forwarders:       s.Svc.Opts.Forwarders,
+		PTRConflicts:     s.Svc.PTRReport().Conflicts,
+	}
+	writeJSON(w, http.StatusOK, m)
+}
+
+func (s *Server) regeneratePTR(w http.ResponseWriter, _ *http.Request) {
+	if err := s.Svc.Rebuild(); err != nil {
+		writeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.Svc.PTRReport())
+}
