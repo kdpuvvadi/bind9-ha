@@ -1,0 +1,132 @@
+// Package config loads the app options written by the Supervisor and the
+// filesystem layout used by the manager and named.
+package config
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// Options mirrors the schema in bind9/config.yaml.
+type Options struct {
+	Forwarders       []string `json:"forwarders"`
+	ForwardOnly      bool     `json:"forward_only"`
+	AllowRecursion   []string `json:"allow_recursion"`
+	AllowQuery       []string `json:"allow_query"`
+	DNSSECValidation string   `json:"dnssec_validation"`
+	AutoPTR          bool     `json:"auto_ptr"`
+	AutoReverseZones bool     `json:"auto_reverse_zones"`
+	ReverseV4Prefix  int      `json:"reverse_v4_prefix"`
+	ReverseV6Prefix  int      `json:"reverse_v6_prefix"`
+	SensorMode       string   `json:"sensor_mode"`
+	PublishInterval  int      `json:"publish_interval"`
+	LogLevel         string   `json:"log_level"`
+}
+
+// Defaults returns the same defaults as config.yaml, used when options.json
+// is missing (local development).
+func Defaults() Options {
+	return Options{
+		Forwarders:       []string{"1.1.1.1", "9.9.9.9"},
+		AllowRecursion:   []string{"127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"},
+		AllowQuery:       []string{"any"},
+		DNSSECValidation: "auto",
+		AutoPTR:          true,
+		AutoReverseZones: true,
+		ReverseV4Prefix:  24,
+		ReverseV6Prefix:  64,
+		SensorMode:       "auto",
+		PublishInterval:  30,
+		LogLevel:         "info",
+	}
+}
+
+// Load reads options from path, falling back to defaults if it does not exist.
+func Load(path string) (Options, error) {
+	o := Defaults()
+	b, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return o, nil
+	}
+	if err != nil {
+		return o, err
+	}
+	if err := json.Unmarshal(b, &o); err != nil {
+		return o, fmt.Errorf("parse %s: %w", path, err)
+	}
+	return o, o.Validate()
+}
+
+// Validate checks constraints the Supervisor schema cannot express.
+func (o Options) Validate() error {
+	switch o.ReverseV4Prefix {
+	case 8, 16, 24:
+	default:
+		return fmt.Errorf("reverse_v4_prefix must be 8, 16 or 24")
+	}
+	if o.ReverseV6Prefix < 4 || o.ReverseV6Prefix > 124 || o.ReverseV6Prefix%4 != 0 {
+		return fmt.Errorf("reverse_v6_prefix must be a multiple of 4 between 4 and 124")
+	}
+	return nil
+}
+
+// Paths is the on-disk layout under the app's /data volume.
+type Paths struct {
+	Data    string
+	Options string
+	Store   string
+	Bind    string
+	Conf    string
+	Zones   string
+	Keys    string
+	Dynamic string
+	Cache   string
+}
+
+// NewPaths builds the layout rooted at dataDir. BIND9_DATA overrides the
+// root for local development.
+func NewPaths(dataDir string) Paths {
+	if env := os.Getenv("BIND9_DATA"); env != "" {
+		dataDir = env
+	}
+	bind := filepath.Join(dataDir, "bind")
+	return Paths{
+		Data:    dataDir,
+		Options: filepath.Join(dataDir, "options.json"),
+		Store:   filepath.Join(dataDir, "store.json"),
+		Bind:    bind,
+		Conf:    filepath.Join(bind, "named.conf"),
+		Zones:   filepath.Join(bind, "zones"),
+		Keys:    filepath.Join(bind, "keys"),
+		Dynamic: filepath.Join(bind, "dynamic"),
+		Cache:   filepath.Join(bind, "cache"),
+	}
+}
+
+// RNDCKey and ManagerKey are the TSIG key files included by named.conf.
+func (p Paths) RNDCKey() string    { return filepath.Join(p.Keys, "rndc.key") }
+func (p Paths) ManagerKey() string { return filepath.Join(p.Keys, "manager.key") }
+
+// ZoneFile is the file backing a managed zone.
+func (p Paths) ZoneFile(zone string) string {
+	return filepath.Join(p.Zones, strings.TrimSuffix(zone, ".")+".zone")
+}
+
+// RPZFile backs the dynamic TTL override policy zone.
+func (p Paths) RPZFile() string { return filepath.Join(p.Dynamic, "ttl-override.rpz.zone") }
+
+// CacheDump is where `rndc dumpdb -cache` writes.
+func (p Paths) CacheDump() string { return filepath.Join(p.Cache, "cache_dump.db") }
+
+// MkdirAll creates every directory in the layout.
+func (p Paths) MkdirAll() error {
+	for _, d := range []string{p.Bind, p.Zones, p.Keys, p.Dynamic, p.Cache} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			return err
+		}
+	}
+	return nil
+}
