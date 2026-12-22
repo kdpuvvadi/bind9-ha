@@ -38,7 +38,9 @@ type Server struct {
 	AllowQuery     acl.List
 	AllowRecursion acl.List
 	// Log, if set, records each query with the real client address.
-	Log     func(querylog.Entry)
+	Log func(querylog.Entry)
+	// Flag marks the transport in the query log; the default is "Q".
+	Flag    string
 	Timeout time.Duration
 
 	ln    *quic.Listener
@@ -122,7 +124,7 @@ func (s *Server) serveStream(conn *quic.Conn, st *quic.Stream, client netip.Addr
 		_ = conn.CloseWithError(errProtocol, "malformed query")
 		return
 	}
-	out, err := s.resolve(req, client).Pack()
+	out, err := s.Resolve(req, client).Pack()
 	if err != nil {
 		return
 	}
@@ -132,12 +134,18 @@ func (s *Server) serveStream(conn *quic.Conn, st *quic.Stream, client netip.Addr
 	_, _ = st.Write(msg)
 }
 
-func (s *Server) resolve(req *dns.Msg, client netip.Addr) *dns.Msg {
+// Resolve logs req, applies AllowQuery and AllowRecursion for client and
+// forwards it to named. Other listeners that relay to named use it too.
+func (s *Server) Resolve(req *dns.Msg, client netip.Addr) *dns.Msg {
 	q := req.Question[0]
 	if s.Log != nil {
-		flags := "-Q"
+		flag := s.Flag
+		if flag == "" {
+			flag = "Q"
+		}
+		flags := "-" + flag
 		if req.RecursionDesired {
-			flags = "+Q"
+			flags = "+" + flag
 		}
 		s.Log(querylog.Entry{
 			Time:   time.Now().UTC(),
