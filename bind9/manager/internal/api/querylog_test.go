@@ -29,10 +29,20 @@ func TestQueryLogEndpoints(t *testing.T) {
 	ql.Append(querylog.Entry{Time: now.Add(-time.Minute), Client: "10.0.0.5", Name: "google.com", Type: "A"})
 	ql.Append(querylog.Entry{Time: now, Client: "10.0.0.6", Name: "github.com", Type: "AAAA"})
 
+	_ = st.Update(func(d *store.Data) error {
+		d.Zones = append(d.Zones, &store.Zone{Name: "0.0.10.in-addr.arpa", Kind: store.KindReverse,
+			Records: []*store.Record{{ID: "p", Name: "6", Type: "PTR", Value: "laptop.home.lan."}}})
+		return nil
+	})
+
 	var res querylog.Result
 	_ = json.NewDecoder(call(t, h, "GET", "/api/querylog?q=git", nil).Body).Decode(&res)
-	if len(res.Entries) != 1 || res.Entries[0].Name != "github.com" {
+	if len(res.Entries) != 1 || res.Entries[0].Name != "github.com" || res.Entries[0].ClientName != "laptop.home.lan" {
 		t.Fatalf("search: %+v", res)
+	}
+	_ = json.NewDecoder(call(t, h, "GET", "/api/querylog", nil).Body).Decode(&res)
+	if len(res.Entries) != 2 || res.Entries[1].ClientName != "" {
+		t.Fatalf("client without a PTR got a name: %+v", res)
 	}
 	if rec := call(t, h, "GET", "/api/querylog?before=yesterday", nil); rec.Code != http.StatusBadRequest {
 		t.Fatalf("bad cursor: %d", rec.Code)

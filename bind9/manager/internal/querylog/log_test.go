@@ -1,43 +1,63 @@
 package querylog
 
 import (
-	"context"
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
 
-func TestParseLine(t *testing.T) {
-	cases := []struct {
-		line string
-		want Entry
-	}{
-		{
-			"2026-12-22T05:13:34.123Z client @0x7f8a1c0b2d68 192.168.1.10#53211 (google.com): query: google.com IN A +E(0)K (192.168.1.2)",
-			Entry{Client: "192.168.1.10", Name: "google.com", Type: "A", Flags: "+E(0)K"},
-		},
-		{
-			"2026-12-22T05:13:35Z client @0x1 fd00::5#4000 (x.home.lan): view _default: query: x.home.lan IN AAAA -E(0)DC (fd00::1)",
-			Entry{Client: "fd00::5", Name: "x.home.lan", Type: "AAAA", Flags: "-E(0)DC"},
-		},
-		{
-			"22-Dec-2026 10:43:34.000 client 10.0.0.2#1234: query: example.org IN MX + (10.0.0.1)",
-			Entry{Client: "10.0.0.2", Name: "example.org", Type: "MX", Flags: "+"},
-		},
+func TestEncodeDecode(t *testing.T) {
+	e := Entry{
+		Time: time.Date(2026, 12, 22, 5, 13, 34, 123e6, time.UTC), Client: "10.0.0.5", Name: "amazon.in", Type: "A",
+		Flags: "+E", Protocol: "doh", Rcode: "NOERROR", ElapsedUS: 14000, Source: "forwarder", Upstream: "tls://1.1.1.1",
+		Answers: []Answer{{Type: "A", Value: "3.253.170.100", TTL: 2400}}, ClientName: "pve.home.lan",
 	}
-	for _, c := range cases {
-		got, ok := ParseLine(c.line)
-		if !ok {
-			t.Fatalf("no match: %s", c.line)
-		}
-		if got.Client != c.want.Client || got.Name != c.want.Name || got.Type != c.want.Type || got.Flags != c.want.Flags || got.Time.IsZero() {
-			t.Errorf("%s:\n got %+v", c.line, got)
-		}
+	got, ok := decode(strings.TrimSuffix(encode(e), "\n"))
+	e.ClientName = "" // not stored
+	if !ok || !reflect.DeepEqual(got, e) {
+		t.Fatalf("round trip:\n got %+v\nwant %+v", got, e)
 	}
-	if _, ok := ParseLine("22-Dec-2026 10:43:34.000 general: info: running"); ok {
-		t.Fatal("non-query line parsed")
+	old, ok := decode("2026-12-22T05:00:00Z\t10.0.0.9\told.example\tA\t+E(0)K")
+	if !ok || old.Name != "old.example" || old.Flags != "+E(0)K" || old.Rcode != "" {
+		t.Fatalf("earlier format: %+v %v", old, ok)
+	}
+	if _, ok := decode("{not json"); ok {
+		t.Fatal("bad line decoded")
+	}
+}
+
+func TestSearchResponseFilters(t *testing.T) {
+	l := &Log{Dir: t.TempDir()}
+	t.Cleanup(l.Close)
+	now := time.Now().UTC()
+	l.Append(Entry{Time: now.Add(-3 * time.Second), Client: "10.0.0.1", Name: "a.example", Type: "A", Rcode: "NOERROR", Source: "cache",
+		Answers: []Answer{{Type: "A", Value: "192.0.2.7", TTL: 60}}})
+	l.Append(Entry{Time: now.Add(-2 * time.Second), Client: "10.0.0.1", Name: "b.example", Type: "A", Rcode: "NXDOMAIN", Source: "forwarder"})
+	l.Append(Entry{Time: now.Add(-time.Second), Client: "10.0.0.1", Name: "c.example", Type: "A", Rcode: "NOERROR", Source: "forwarder"})
+
+	names := func(f Filter) []string {
+		r, err := l.Search(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, e := range r.Entries {
+			out = append(out, e.Name)
+		}
+		return out
+	}
+	if got := names(Filter{Rcode: "nxdomain"}); !reflect.DeepEqual(got, []string{"b.example"}) {
+		t.Errorf("rcode filter: %v", got)
+	}
+	if got := names(Filter{Rcode: "cached"}); !reflect.DeepEqual(got, []string{"a.example"}) {
+		t.Errorf("cached filter: %v", got)
+	}
+	if got := names(Filter{Search: "192.0.2.7"}); !reflect.DeepEqual(got, []string{"a.example"}) {
+		t.Errorf("answer search: %v", got)
 	}
 }
 
@@ -103,68 +123,4 @@ func TestRetentionPrunes(t *testing.T) {
 	if err := l.Clear(); err != nil || len(l.days()) != 0 {
 		t.Fatalf("clear: %v %v", err, l.days())
 	}
-}
-
-func TestTailFollowsAppendAndRotation(t *testing.T) {
-	dir := t.TempDir()
-	src := filepath.Join(dir, "queries.log")
-	os.WriteFile(src, []byte("2026-12-22T05:00:00Z client 10.0.0.9#1: query: old.example IN A + (x)\n"), 0o644)
-
-	l := &Log{Source: src, Dir: filepath.Join(dir, "out"), Poll: 20 * time.Millisecond}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() { l.Run(ctx); close(done) }()
-	time.Sleep(60 * time.Millisecond)
-
-	appendLine := func(name string) {
-		f, _ := os.OpenFile(src, os.O_APPEND|os.O_WRONLY|os.O_CREATE, 0o644)
-		fmt.Fprintf(f, "%s client 10.0.0.9#1: query: %s IN A + (x)\n", time.Now().UTC().Format(time.RFC3339Nano), name)
-		f.Close()
-	}
-	appendLine("one.example")
-	time.Sleep(60 * time.Millisecond)
-	os.Rename(src, src+".0")
-	appendLine("two.example") // new file at the original path
-	waitFor(t, func() bool {
-		r, _ := l.Search(Filter{})
-		return len(r.Entries) == 2
-	})
-	cancel()
-	<-done
-
-	r, _ := l.Search(Filter{})
-	if r.Entries[0].Name != "two.example" || r.Entries[1].Name != "one.example" {
-		t.Fatalf("got %+v (pre-start lines must be skipped)", r.Entries)
-	}
-}
-
-func TestTailReadsFileCreatedAfterStart(t *testing.T) {
-	dir := t.TempDir()
-	src := filepath.Join(dir, "queries.log")
-	l := &Log{Source: src, Dir: filepath.Join(dir, "out"), Poll: 20 * time.Millisecond}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() { l.Run(ctx); close(done) }()
-	time.Sleep(60 * time.Millisecond)
-
-	line := fmt.Sprintf("%s client 10.0.0.9#1: query: first.example IN A + (x)\n", time.Now().UTC().Format(time.RFC3339Nano))
-	os.WriteFile(src, []byte(line), 0o644)
-	waitFor(t, func() bool {
-		r, _ := l.Search(Filter{})
-		return len(r.Entries) == 1 && r.Entries[0].Name == "first.example"
-	})
-	cancel()
-	<-done
-}
-
-func waitFor(t *testing.T, cond func() bool) {
-	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		if cond() {
-			return
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	t.Fatal("timed out")
 }

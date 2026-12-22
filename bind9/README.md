@@ -12,7 +12,8 @@ A BIND9 DNS server for your home network, managed from Home Assistant.
 - Automatic PTR records and reverse zones for your A and AAAA records.
 - Cache tools: flush, search, global TTL limits and serve-stale.
 - Per-hostname TTL overrides for names hosted elsewhere.
-- A live, searchable query log with configurable retention.
+- A live, searchable query log showing answers, timing, upstream and client
+  names, with configurable retention.
 - DNS over TLS, HTTPS and QUIC using Home Assistant's certificate.
 - Encrypted upstreams over TLS, HTTPS or QUIC, with presets for Cloudflare,
   Quad9, Google, AdGuard DNS and Mullvad.

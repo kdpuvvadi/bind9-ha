@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.9.0
+
+- Query log details: each entry now records the response code, answer records
+  with TTLs, protocol (UDP, TCP, DoT, DoH, DoQ or DoH via reverse proxy), the
+  time taken, and whether the answer came from cache, a local zone, a forwarder
+  or recursion, including which upstream answered. Click a row to see it all.
+- Client names in the query log come from PTR records in your reverse zones.
+- New response filter (NOERROR, NXDOMAIN, SERVFAIL, REFUSED or served from
+  cache), and text search also matches answers.
+- BIND now sends query data over dnstap instead of the query log file. Older
+  entries still show, with only the query details.
+
 ## 0.8.1
 
 - Guide page: a Windows, macOS and Linux selector (set from your device and

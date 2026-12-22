@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"sync"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"bind9-manager/internal/dohproxy"
 	"bind9-manager/internal/doq"
 	"bind9-manager/internal/querylog"
+	"bind9-manager/internal/querytap"
 	"bind9-manager/internal/render"
 	"bind9-manager/internal/service"
 	"bind9-manager/internal/tlscert"
@@ -27,6 +29,7 @@ type encryption struct {
 	paths config.Paths
 	svc   *service.Service
 	qlog  *querylog.Log
+	tap   *querytap.Collector
 
 	mu     sync.Mutex
 	doqUp  bool
@@ -94,14 +97,17 @@ func (e *encryption) Run(ctx context.Context) {
 }
 
 // relay forwards queries to named from render.DoQRelay, applying the
-// configured ACLs and logging the real client with flag.
-func (e *encryption) relay(flag string) *doq.Server {
+// configured ACLs, and tells the query log the real client and protocol.
+func (e *encryption) relay(protocol string) *doq.Server {
 	return &doq.Server{
 		Upstream:       "127.0.0.1:53",
 		Relay:          render.DoQRelay,
 		AllowQuery:     acl.Parse(e.opts.AllowQuery),
 		AllowRecursion: acl.Parse(e.opts.AllowRecursion),
-		Flag:           flag,
+		Protocol:       protocol,
+		Tag: func(local netip.AddrPort, id uint16, client netip.Addr) {
+			e.tap.Tag(local.Port(), id, client, protocol)
+		},
 		Log: func(entry querylog.Entry) {
 			if e.svc.QueryLogSettings().Enabled {
 				e.qlog.Append(entry)
@@ -114,7 +120,7 @@ func (e *encryption) runDoHProxy(ctx context.Context) {
 	addr := ":" + strconv.Itoa(config.DoHProxyPort)
 	mux := http.NewServeMux()
 	mux.Handle("/dns-query", &dohproxy.Handler{
-		Resolver: e.relay("H"),
+		Resolver: e.relay("doh-proxy"),
 		Trusted:  acl.Parse(e.opts.TrustedProxies),
 	})
 	srv := &http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
@@ -150,7 +156,7 @@ func (e *encryption) runDoHProxy(ctx context.Context) {
 }
 
 func (e *encryption) runDoQ(ctx context.Context) {
-	srv := e.relay("Q")
+	srv := e.relay("doq")
 	srv.Addr = ":853"
 	srv.CertFile, srv.KeyFile = e.paths.TLSCert(), e.paths.TLSKey()
 	for {

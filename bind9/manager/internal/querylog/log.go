@@ -14,16 +14,11 @@ import (
 
 const dayLayout = "2006-01-02"
 
-// Log copies named's query log into one file per day and keeps the last
+// Log writes entries into one file per day and keeps the last
 // RetentionDays of them.
 type Log struct {
-	Source string // named's query log file
-	Dir    string // daily files, named YYYY-MM-DD.log
-	Poll   time.Duration
-	Now    func() time.Time
-	// Ignore drops named's entries from this client; the DNS-over-QUIC
-	// relay logs those itself with the real client address.
-	Ignore string
+	Dir string // daily files, named YYYY-MM-DD.log
+	Now func() time.Time
 
 	mu        sync.Mutex
 	retention int
@@ -48,49 +43,37 @@ func (l *Log) SetRetention(days int) {
 	l.pruneLocked()
 }
 
-// Run tails Source until ctx ends.
+// Run flushes buffered entries every second and prunes old days hourly
+// until ctx ends.
 func (l *Log) Run(ctx context.Context) {
 	if err := os.MkdirAll(l.Dir, 0o755); err != nil {
 		slog.Error("query log dir", "err", err)
 		return
 	}
-	poll := l.Poll
-	if poll == 0 {
-		poll = time.Second
-	}
-	t := &tailer{path: l.Source}
-	defer t.close()
-	tick := time.NewTicker(poll)
+	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	for {
+		select {
+		case <-ctx.Done():
+			l.Close()
+			return
+		case <-tick.C:
+		}
 		l.mu.Lock()
-		t.poll(func(line string) {
-			if e, ok := ParseLine(line); ok && (l.Ignore == "" || e.Client != l.Ignore) {
-				l.appendLocked(e)
-			}
-		})
 		l.flushLocked()
 		if l.now().Sub(l.lastPrune) > time.Hour {
 			l.pruneLocked()
 		}
 		l.mu.Unlock()
-		select {
-		case <-ctx.Done():
-			l.mu.Lock()
-			l.closeLocked()
-			l.mu.Unlock()
-			return
-		case <-tick.C:
-		}
 	}
 }
 
-// Append records an entry that did not come from named's log.
+// Append records an entry. It is buffered until the next flush; Search
+// and Usage flush first.
 func (l *Log) Append(e Entry) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.appendLocked(e)
-	l.flushLocked()
 }
 
 func (l *Log) appendLocked(e Entry) {
@@ -210,9 +193,10 @@ func (l *Log) Usage() Usage {
 
 // Filter selects entries for Search. Empty fields match everything.
 type Filter struct {
-	Search string    // substring of name or client
+	Search string    // substring of name, client or an answer
 	Client string    // exact client address
 	Type   string    // exact query type
+	Rcode  string    // response code, or "cached" for answers from cache
 	Before time.Time // only entries strictly older (pagination cursor)
 	Limit  int
 }
@@ -233,13 +217,31 @@ func (f Filter) match(e Entry) bool {
 	if f.Type != "" && !strings.EqualFold(e.Type, f.Type) {
 		return false
 	}
+	switch {
+	case f.Rcode == "":
+	case strings.EqualFold(f.Rcode, "cached"):
+		if e.Source != "cache" {
+			return false
+		}
+	case !strings.EqualFold(e.Rcode, f.Rcode):
+		return false
+	}
 	if f.Search != "" {
 		q := strings.ToLower(f.Search)
-		if !strings.Contains(strings.ToLower(e.Name), q) && !strings.Contains(e.Client, q) {
+		if !strings.Contains(strings.ToLower(e.Name), q) && !strings.Contains(e.Client, q) && !answersContain(e.Answers, q) {
 			return false
 		}
 	}
 	return true
+}
+
+func answersContain(answers []Answer, q string) bool {
+	for _, a := range answers {
+		if strings.Contains(strings.ToLower(a.Value), q) {
+			return true
+		}
+	}
+	return false
 }
 
 // Search returns the newest entries matching f.
@@ -267,6 +269,9 @@ func (l *Log) Search(f Filter) (Result, error) {
 			break
 		}
 	}
+	// Entries are written when named answers, so queries that took longer
+	// can land after newer ones.
+	sort.SliceStable(newest, func(i, j int) bool { return newest[i].Time.Before(newest[j].Time) })
 	res := Result{Entries: make([]Entry, 0, f.Limit)}
 	for i := len(newest) - 1; i >= 0 && len(res.Entries) < f.Limit; i-- {
 		res.Entries = append(res.Entries, newest[i])

@@ -13,6 +13,7 @@ import (
 	"io"
 	"math/big"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"sync"
@@ -48,6 +49,8 @@ func writeCert(t *testing.T) (string, string) {
 type seen struct {
 	mu   sync.Mutex
 	src  string
+	port int
+	id   uint16
 	rd   bool
 	hits int
 }
@@ -61,7 +64,8 @@ func startUpstream(t *testing.T) (string, *seen) {
 	s := &seen{}
 	srv := &dns.Server{PacketConn: pc, Handler: dns.HandlerFunc(func(w dns.ResponseWriter, r *dns.Msg) {
 		s.mu.Lock()
-		s.src, s.rd = w.RemoteAddr().(*net.UDPAddr).IP.String(), r.RecursionDesired
+		ra := w.RemoteAddr().(*net.UDPAddr)
+		s.src, s.port, s.id, s.rd = ra.IP.String(), ra.Port, r.Id, r.RecursionDesired
 		s.hits++
 		s.mu.Unlock()
 		m := new(dns.Msg)
@@ -113,7 +117,7 @@ func query(t *testing.T, addr, name string) *dns.Msg {
 
 // startRelay runs a relay with the given query ACL. The ACLs are fixed once
 // Serve starts, so tests start a new server instead of changing them.
-func startRelay(t *testing.T, upstream string, allowQuery []string, log func(querylog.Entry)) *Server {
+func startRelay(t *testing.T, upstream string, allowQuery []string, log func(querylog.Entry), tag func(netip.AddrPort, uint16, netip.Addr)) *Server {
 	t.Helper()
 	cert, key := writeCert(t)
 	srv := &Server{
@@ -125,6 +129,7 @@ func startRelay(t *testing.T, upstream string, allowQuery []string, log func(que
 		AllowQuery:     acl.Parse(allowQuery),
 		AllowRecursion: acl.Parse([]string{"10.0.0.0/8"}),
 		Log:            log,
+		Tag:            tag,
 	}
 	if err := srv.Listen(); err != nil {
 		t.Fatal(err)
@@ -139,9 +144,17 @@ func TestRelay(t *testing.T) {
 	upstream, s := startUpstream(t)
 	var mu sync.Mutex
 	var logged []querylog.Entry
-	srv := startRelay(t, upstream, []string{"any"}, func(e querylog.Entry) {
+	var tagged []netip.AddrPort
+	var taggedClient netip.Addr
+	var taggedID uint16
+	logf := func(e querylog.Entry) {
 		mu.Lock()
 		logged = append(logged, e)
+		mu.Unlock()
+	}
+	srv := startRelay(t, upstream, []string{"any"}, logf, func(local netip.AddrPort, id uint16, client netip.Addr) {
+		mu.Lock()
+		tagged, taggedID, taggedClient = append(tagged, local), id, client
 		mu.Unlock()
 	})
 
@@ -156,17 +169,25 @@ func TestRelay(t *testing.T) {
 	if s.rd {
 		t.Error("recursion must be stripped for clients outside allow_recursion")
 	}
-	s.mu.Unlock()
 	mu.Lock()
-	if len(logged) != 1 || logged[0].Client != "127.0.0.1" || logged[0].Name != "host.example" || logged[0].Flags != "+Q" {
-		t.Errorf("logged = %+v", logged)
+	if len(tagged) != 1 || int(tagged[0].Port()) != s.port || taggedID != s.id || taggedClient.String() != "127.0.0.1" {
+		t.Errorf("tagged %v id %d client %v; upstream saw port %d id %d", tagged, taggedID, taggedClient, s.port, s.id)
+	}
+	if len(logged) != 0 {
+		t.Errorf("answers from named come through dnstap, but the relay logged %+v", logged)
 	}
 	mu.Unlock()
+	s.mu.Unlock()
 
-	refusing := startRelay(t, upstream, []string{"10.0.0.0/8"}, nil)
+	refusing := startRelay(t, upstream, []string{"10.0.0.0/8"}, logf, nil)
 	if resp := query(t, refusing.LocalAddr().String(), "host.example."); resp.Rcode != dns.RcodeRefused {
 		t.Fatalf("rcode = %s, want REFUSED", dns.RcodeToString[resp.Rcode])
 	}
+	mu.Lock()
+	if len(logged) != 1 || logged[0].Rcode != "REFUSED" || logged[0].Protocol != "doq" || logged[0].Name != "host.example" {
+		t.Errorf("refused query logged as %+v", logged)
+	}
+	mu.Unlock()
 	s.mu.Lock()
 	if s.hits != 1 {
 		t.Errorf("refused query reached upstream (%d hits)", s.hits)

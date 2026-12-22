@@ -21,6 +21,8 @@ type Proxy struct {
 	// AttemptTimeout bounds each upstream try so failover finishes before
 	// named gives up on the relay.
 	AttemptTimeout time.Duration
+	// OnAnswer, if set, is told which upstream answered each question.
+	OnAnswer func(q dns.Question, upstream string)
 
 	clients []Client
 	pref    atomic.Int32
@@ -105,6 +107,9 @@ func (p *Proxy) Resolve(r *dns.Msg) *dns.Msg {
 		if err == nil {
 			if idx != start {
 				p.pref.Store(int32(idx))
+			}
+			if p.OnAnswer != nil && len(r.Question) > 0 {
+				p.OnAnswer(r.Question[0], p.Upstreams[idx].Raw)
 			}
 			return resp
 		}

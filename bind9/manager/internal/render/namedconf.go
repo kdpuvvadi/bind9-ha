@@ -34,7 +34,7 @@ type confData struct {
 	DNSSEC         string
 	Cache          store.CacheSettings
 	QueryLog       bool
-	QueryLogFile   string
+	DnstapSocket   string
 	Zones          []confZone
 	TLSCert        string
 	TLSKey         string
@@ -68,17 +68,11 @@ statistics-channels {
 	inet 127.0.0.1 port 8053 allow { 127.0.0.1; };
 };
 
-// named runs with -f (not -g, which ignores this block). Everything except
-// queries goes to stderr for the app log.
+// named runs with -f (not -g, which ignores this block). Log messages go to
+// stderr for the app log; queries reach the manager through dnstap.
 logging {
 	channel app_log { stderr; severity info; };
-	channel query_log {
-		file "{{.QueryLogFile}}" versions 2 size 20m;
-		severity info;
-		print-time iso8601-utc;
-	};
 	category default { app_log; };
-	category queries { query_log; };
 	category lame-servers { null; };
 };
 
@@ -135,7 +129,15 @@ options {
 	stale-answer-enable no;
 {{- end}}
 	response-policy { zone "{{.RPZZone}}"; } break-dnssec yes;
-	querylog {{if .QueryLog}}yes{{else}}no{{end}};
+	querylog no;
+{{- if .QueryLog}}
+	// Client responses for the query log, and upstream queries to tell
+	// cached answers from forwarded or recursive ones.
+	dnstap { client response; forwarder query; resolver query; };
+	dnstap-output unix "{{.DnstapSocket}}";
+	dnstap-identity none;
+	dnstap-version none;
+{{- end}}
 	version none;
 	hostname none;
 	server-id none;
@@ -207,7 +209,7 @@ func NamedConf(o config.Options, d *store.Data, p config.Paths) (string, error) 
 		ForwardOnly:    o.ForwardOnly,
 		DNSSEC:         dnssec,
 		Cache:          d.Cache,
-		QueryLogFile:   slash(p.QueryLogFile()),
+		DnstapSocket:   slash(p.DnstapSocket()),
 		TLSCert:        slash(p.TLSCert()),
 		TLSKey:         slash(p.TLSKey()),
 	}
