@@ -71,6 +71,8 @@ You can still edit the app options on the **Configuration** tab.
 | `dot` | `false` | Serve DNS over TLS on port 853/tcp. |
 | `doh` | `false` | Serve DNS over HTTPS at `/dns-query` (container port 443/tcp). |
 | `doq` | `false` | Serve DNS over QUIC on port 853/udp. |
+| `doh_proxy` | `false` | Serve DNS over plain HTTP at `/dns-query` on port 8080/tcp, for a reverse proxy that handles HTTPS. |
+| `trusted_proxies` | `172.30.32.0/23` | Addresses or CIDRs allowed to use `doh_proxy` and to pass the client address in `X-Real-IP` or `X-Forwarded-For`. |
 | `certfile` | `fullchain.pem` | Certificate in Home Assistant's `/ssl` folder. |
 | `keyfile` | `privkey.pem` | Private key in Home Assistant's `/ssl` folder. |
 
@@ -150,7 +152,8 @@ Encrypt or DuckDNS app), the server can reuse it for encrypted DNS:
    choose **Save and restart**.
 3. For DNS over HTTPS, set a free host port for `443/tcp` on the **Network**
    tab. It is off by default because the host's port 443 is often used by
-   another app, such as a reverse proxy.
+   another app, such as a reverse proxy. If 443 is taken, see
+   [DNS over HTTPS when port 443 is taken](#dns-over-https-when-port-443-is-taken).
 4. Clients must connect using a name on the certificate, and that name must
    resolve to this server on your network. You can add an A record for it in
    a zone here.
@@ -164,6 +167,53 @@ handles QUIC and passes each query on to BIND. `allow_query` and
 `allow_recursion` still apply (`localnets` is treated as loopback plus private
 ranges), TTL overrides still apply, and the query log shows the real client
 with the flag `Q`.
+
+### DNS over HTTPS when port 443 is taken
+
+Only one app can own the host's port 443, and on many installs that is
+Home Assistant's own reverse proxy. There are two ways around it, the same
+ones AdGuard Home and Technitium DNS offer:
+
+**Use another port.** Map `443/tcp` to a free host port such as `8443` on the
+**Network** tab. Clients then use `https://ha.example.com:8443/dns-query`.
+This is the simplest option, but a few DoH clients don't accept a custom port.
+
+**Put it behind your reverse proxy.** Turn on `doh_proxy` (**DNS over HTTP for
+a reverse proxy** under **Settings → Encrypted DNS**). The app then serves
+DoH over plain HTTP on port 8080, and the proxy that already holds 443 and the
+certificate forwards `/dns-query` to it. Clients use
+`https://your-domain/dns-query` on the standard port, and `doh` can stay off.
+
+- Only addresses in `trusted_proxies` can connect; others get HTTP 403. The
+  default, `172.30.32.0/23`, is Home Assistant's internal app network, which
+  covers the NGINX and Nginx Proxy Manager apps.
+- The proxy must pass the client address in `X-Real-IP` or `X-Forwarded-For`.
+  `allow_query` and `allow_recursion` are checked against it, and the query log
+  shows it with the flag `H`.
+- Port 8080 doesn't need a host port when the proxy is another app. For a
+  proxy elsewhere on your network, map `8080/tcp` on the **Network** tab and
+  add the proxy's address to `trusted_proxies`.
+
+For the **NGINX Home Assistant SSL proxy** app, set `customize` to
+`active: true` with `default: nginx_proxy_default*.conf`, then create
+`/share/nginx_proxy_default_doh.conf`:
+
+```nginx
+location /dns-query {
+    proxy_pass http://APP-HOSTNAME:8080/dns-query;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+}
+```
+
+For **Nginx Proxy Manager**, add a custom location `/dns-query` to your proxy
+host, with scheme `http`, host `APP-HOSTNAME` and port `8080`.
+
+`APP-HOSTNAME` is this app's hostname on the internal network, such as
+`xxxxxxxx-bind9`. The **Guide** page shows the exact snippet with the hostname
+filled in.
 
 ## Import, export and backup
 
