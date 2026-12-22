@@ -254,7 +254,7 @@
                       <span class="badge" :class="stateClass(o.state)" x-text="o.state" :title="o.error || ''"></span>
                       <div class="small" style="color: var(--danger)" x-show="o.error" x-text="o.error"></div>
                     </td>
-                    <td x-text="o.last_resolved && !o.last_resolved.startsWith('0001') ? fmtDuration(o.upstream_ttl) : '-'"></td>
+                    <td x-text="o.records.length ? fmtDuration(o.upstream_ttl) : '-'"></td>
                     <td x-text="o.effective_ttl ? fmtDuration(o.effective_ttl) : '-'"></td>
                     <td class="mono small"><template x-for="r in o.records"><div x-text="r"></div></template></td>
                     <td class="small" x-text="fmtUntil(o.next_refresh)"></td>
@@ -330,8 +330,78 @@
       </section>
     </template>
 
-    <!-- pages -->
-  </main>
+    <template x-if="route === 'status'">
+      <section x-data="statusPage">
+        <div class="card">
+          <div class="row spread">
+            <h2>
+              Server
+              <span class="badge" :class="s.running ? 'ok' : 'err'" x-text="s.running ? 'running' : 'not responding'"></span>
+            </h2>
+            <div class="row">
+              <button @click="refresh()" :disabled="busy">Refresh</button>
+              <button @click="reload()" :disabled="busy">Reload BIND</button>
+              <button @click="regenerate()" :disabled="busy">Regenerate PTRs</button>
+            </div>
+          </div>
+          <div class="alert err" x-show="s.error" x-text="'Statistics unavailable: ' + s.error"></div>
+          <div class="stats">
+            <div class="stat"><div class="muted small">Version</div><div class="value" x-text="s.version || '-'"></div></div>
+            <div class="stat"><div class="muted small">Uptime</div><div class="value" x-text="s.running ? fmtDuration(s.uptime_seconds) : '-'"></div></div>
+            <div class="stat"><div class="muted small">Queries</div><div class="value" x-text="(s.queries_total || 0).toLocaleString()"></div></div>
+            <div class="stat"><div class="muted small">Queries / second</div><div class="value" x-text="s.queries_per_second ?? 0"></div></div>
+            <div class="stat"><div class="muted small">Cache hit ratio</div><div class="value" x-text="(s.cache_hit_ratio ?? 0) + '%'"></div></div>
+            <div class="stat"><div class="muted small">NXDOMAIN</div><div class="value" x-text="(s.nxdomain_rate ?? 0) + '%'"></div></div>
+            <div class="stat"><div class="muted small">SERVFAIL</div><div class="value" x-text="(s.servfail_rate ?? 0) + '%'"></div></div>
+            <div class="stat"><div class="muted small">Recursive clients</div><div class="value" x-text="s.recursive_clients ?? 0"></div></div>
+            <div class="stat"><div class="muted small">Cache memory</div><div class="value" x-text="fmtBytes(s.cache_bytes)"></div></div>
+            <div class="stat"><div class="muted small">Cached RRsets</div><div class="value" x-text="(s.cache_rrsets || 0).toLocaleString()"></div></div>
+            <div class="stat"><div class="muted small">Zones</div><div class="value" x-text="(s.zones || []).length"></div></div>
+            <div class="stat"><div class="muted small">Active TTL overrides</div><div class="value" x-text="s.active_overrides ?? 0"></div></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="row spread">
+            <h2>Upstream DNS servers</h2>
+            <span class="badge" x-text="s.mode"></span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Server</th><th>Status</th><th>Latency</th><th>Checked</th></tr></thead>
+              <tbody>
+                <template x-for="u in s.upstreams || []" :key="u.server">
+                  <tr>
+                    <td class="mono" x-text="u.server"></td>
+                    <td>
+                      <span class="badge" :class="u.up ? 'ok' : 'err'" x-text="u.up ? 'up' : 'down'"></span>
+                      <span class="small muted" x-show="u.error" x-text="u.error"></span>
+                    </td>
+                    <td x-text="u.up ? u.latency_ms + ' ms' : '-'"></td>
+                    <td class="small" x-text="fmtTime(u.checked_at)"></td>
+                  </tr>
+                </template>
+                <tr x-show="!(s.upstreams || []).length">
+                  <td colspan="4" class="muted">No forwarders configured; BIND resolves recursively from the root servers.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="muted small">Forwarders are set in the app's Configuration tab.</p>
+        </div>
+
+        <div class="card">
+          <h2>Home Assistant sensors</h2>
+          <p>
+            Publishing mode: <span class="badge info" x-text="meta.publisher || 'off'"></span>
+          </p>
+          <p class="muted small">
+            With MQTT, entities appear under the "BIND9 DNS Server" device. Without a broker, sensor states are set
+            through the Home Assistant API (no device, not editable in the UI).
+          </p>
+        </div>
+      </section>
+    </template>  </main>
 
   <div class="toast" :class="{err: toast && toast.kind === 'err'}" x-show="toast" x-transition x-text="toast && toast.msg"></div>
 </body>

@@ -152,7 +152,12 @@ document.addEventListener("alpine:init", () => {
 
     init() {
       this.load();
-      this.$watch("param", () => { this.reset(); this.file = null; this.load(); });
+      this.$watch("param", () => {
+        if (this.route !== "zone" || !this.param) return;
+        this.reset();
+        this.file = null;
+        this.load();
+      });
     },
 
     url(suffix = "") {
@@ -172,7 +177,7 @@ document.addEventListener("alpine:init", () => {
         if (this.file !== null) this.file = await api("GET", this.url("/file"));
       } catch (e) {
         this.zone = null;
-        if (!/not found/.test(e.message)) this.notify(e.message, "err");
+        if (!/not found/i.test(e.message)) this.notify(e.message, "err");
       } finally {
         this.loading = false;
       }
@@ -353,6 +358,49 @@ document.addEventListener("alpine:init", () => {
       const q = encodeURIComponent(this.query);
       const out = await this.run(() => api("GET", "api/cache/search?q=" + q));
       if (out) this.results = out;
+    },
+  }));
+
+  Alpine.data("statusPage", () => ({
+    s: {},
+    busy: false,
+
+    init() {
+      this.load();
+      this._poll = setInterval(() => this.load(), 15000);
+    },
+
+    destroy() { clearInterval(this._poll); },
+
+    async load() {
+      try { this.s = await api("GET", "api/status"); } catch (e) { /* keep last snapshot */ }
+    },
+
+    async refresh() {
+      this.busy = true;
+      try { this.s = await api("POST", "api/status/refresh"); } catch (e) { this.notify(e.message, "err"); }
+      finally { this.busy = false; }
+    },
+
+    async reload() {
+      this.busy = true;
+      try { await api("POST", "api/actions/reload"); this.notify("BIND reloaded"); }
+      catch (e) { this.notify(e.message, "err"); }
+      finally { this.busy = false; }
+    },
+
+    async regenerate() {
+      this.busy = true;
+      try {
+        const rep = await api("POST", "api/actions/regenerate-ptr");
+        const n = (rep.conflicts || []).length;
+        this.notify(n ? `PTRs regenerated with ${n} conflict(s)` : "PTRs regenerated");
+        this.loadMeta();
+      } catch (e) {
+        this.notify(e.message, "err");
+      } finally {
+        this.busy = false;
+      }
     },
   }));
 });
