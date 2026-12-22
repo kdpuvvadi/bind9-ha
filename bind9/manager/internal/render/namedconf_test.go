@@ -1,6 +1,7 @@
 package render
 
 import (
+	"os"
 	"strings"
 	"testing"
 
@@ -47,6 +48,48 @@ func TestNamedConfWithoutForwarders(t *testing.T) {
 	}
 	if strings.Contains(out, "forwarders") {
 		t.Fatal("no forwarders block expected for full recursion")
+	}
+}
+
+func TestNamedConfEncrypted(t *testing.T) {
+	o := config.Defaults()
+	o.DoT, o.DoH, o.DoQ = true, true, true
+	o.AllowRecursion = []string{"10.0.0.0/8"}
+	p := config.NewPaths(t.TempDir())
+
+	out, err := NamedConf(o, &store.Data{}, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "tls app-tls") {
+		t.Fatal("TLS listeners must be skipped until the certificate is copied")
+	}
+	if !strings.Contains(out, `acl "recursion_clients" { 10.0.0.0/8; 127.0.0.2; };`) {
+		t.Errorf("DoQ relay missing from recursion ACL:\n%s", out)
+	}
+
+	if err := os.MkdirAll(p.TLS, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{p.TLSCert(), p.TLSKey()} {
+		if err := os.WriteFile(f, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, err = NamedConf(o, &store.Data{}, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"tls app-tls {",
+		`cert-file "` + slash(p.TLSCert()) + `";`,
+		`endpoints { "/dns-query"; };`,
+		"listen-on port 853 tls app-tls { any; };",
+		"listen-on port 443 tls app-tls http app-http { any; };",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in:\n%s", want, out)
+		}
 	}
 }
 

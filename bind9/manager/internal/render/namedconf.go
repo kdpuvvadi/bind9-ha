@@ -3,6 +3,7 @@ package render
 import (
 	"fmt"
 	"net/netip"
+	"os"
 	"path/filepath"
 	"strings"
 	"text/template"
@@ -34,7 +35,15 @@ type confData struct {
 	QueryLog       bool
 	QueryLogFile   string
 	Zones          []confZone
+	TLSCert        string
+	TLSKey         string
+	DoT            bool
+	DoH            bool
 }
+
+// DoQRelay is the loopback address the manager's DNS-over-QUIC listener
+// uses to forward queries. It is not 127.0.0.1, so TTL overrides apply.
+const DoQRelay = "127.0.0.2"
 
 var confTmpl = template.Must(template.New("named.conf").Parse(`// Managed by bind9-manager. Manual edits are overwritten.
 include "{{.RNDCKey}}";
@@ -64,12 +73,33 @@ logging {
 
 acl "query_clients" { {{range .AllowQuery}}{{.}}; {{end}}};
 acl "recursion_clients" { {{range .AllowRecursion}}{{.}}; {{end}}};
+{{if or .DoT .DoH}}
+// Certificate copied from Home Assistant's /ssl folder.
+tls app-tls {
+	cert-file "{{.TLSCert}}";
+	key-file "{{.TLSKey}}";
+};
+{{- end}}
+{{- if .DoH}}
+
+http app-http {
+	endpoints { "/dns-query"; };
+};
+{{- end}}
 
 options {
 	directory "{{.Directory}}";
 	dump-file "{{.DumpFile}}";
 	listen-on { any; };
 	listen-on-v6 { any; };
+{{- if .DoT}}
+	listen-on port 853 tls app-tls { any; };
+	listen-on-v6 port 853 tls app-tls { any; };
+{{- end}}
+{{- if .DoH}}
+	listen-on port 443 tls app-tls http app-http { any; };
+	listen-on-v6 port 443 tls app-tls http app-http { any; };
+{{- end}}
 	allow-query { query_clients; };
 	recursion yes;
 	allow-recursion { recursion_clients; };
@@ -154,6 +184,16 @@ func NamedConf(o config.Options, d *store.Data, p config.Paths) (string, error) 
 		DNSSEC:         dnssec,
 		Cache:          d.Cache,
 		QueryLogFile:   slash(p.QueryLogFile()),
+		TLSCert:        slash(p.TLSCert()),
+		TLSKey:         slash(p.TLSKey()),
+	}
+	if (o.DoT || o.DoH) && fileExists(p.TLSCert()) && fileExists(p.TLSKey()) {
+		cd.DoT, cd.DoH = o.DoT, o.DoH
+	}
+	if o.DoQ {
+		// The QUIC listener enforces the configured ACLs itself.
+		cd.AllowQuery = append(cd.AllowQuery, DoQRelay)
+		cd.AllowRecursion = append(cd.AllowRecursion, DoQRelay)
 	}
 	ql := d.QueryLog
 	if ql == (store.QueryLogSettings{}) {
@@ -206,3 +246,8 @@ func aclList(in []string, field string) ([]string, error) {
 }
 
 func slash(p string) string { return filepath.ToSlash(p) }
+
+func fileExists(p string) bool {
+	_, err := os.Stat(p)
+	return err == nil
+}

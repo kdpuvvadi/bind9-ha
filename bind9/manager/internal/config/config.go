@@ -25,7 +25,15 @@ type Options struct {
 	SensorMode       string   `json:"sensor_mode"`
 	PublishInterval  int      `json:"publish_interval"`
 	LogLevel         string   `json:"log_level"`
+	DoT              bool     `json:"dot"`
+	DoH              bool     `json:"doh"`
+	DoQ              bool     `json:"doq"`
+	CertFile         string   `json:"certfile"`
+	KeyFile          string   `json:"keyfile"`
 }
+
+// Encrypted reports whether any encrypted DNS listener is requested.
+func (o Options) Encrypted() bool { return o.DoT || o.DoH || o.DoQ }
 
 // UnmarshalJSON accepts integer options as numbers or numeric strings: the
 // Supervisor stores list(8|16|24) selections as strings.
@@ -76,6 +84,8 @@ func Defaults() Options {
 		SensorMode:       "auto",
 		PublishInterval:  30,
 		LogLevel:         "info",
+		CertFile:         "fullchain.pem",
+		KeyFile:          "privkey.pem",
 	}
 }
 
@@ -105,6 +115,11 @@ func (o Options) Validate() error {
 	if o.ReverseV6Prefix < 4 || o.ReverseV6Prefix > 124 || o.ReverseV6Prefix%4 != 0 {
 		return fmt.Errorf("reverse_v6_prefix must be a multiple of 4 between 4 and 124")
 	}
+	for _, f := range []string{o.CertFile, o.KeyFile} {
+		if strings.Contains(f, "..") || filepath.IsAbs(f) {
+			return fmt.Errorf("certfile and keyfile must be names inside /ssl")
+		}
+	}
 	return nil
 }
 
@@ -122,7 +137,19 @@ type Paths struct {
 	Log     string
 	// QueryLog holds the manager's daily query log files.
 	QueryLog string
+	// SSL is Home Assistant's certificate folder (read-only).
+	SSL string
+	// TLS holds copies of the certificate that the named user can read.
+	TLS string
 }
+
+// SSLCert and SSLKey are the configured files in Home Assistant's /ssl.
+func (p Paths) SSLCert(o Options) string { return filepath.Join(p.SSL, o.CertFile) }
+func (p Paths) SSLKey(o Options) string  { return filepath.Join(p.SSL, o.KeyFile) }
+
+// TLSCert and TLSKey are the copies named can read.
+func (p Paths) TLSCert() string { return filepath.Join(p.TLS, "cert.pem") }
+func (p Paths) TLSKey() string  { return filepath.Join(p.TLS, "key.pem") }
 
 // NewPaths builds the layout rooted at dataDir. BIND9_DATA overrides the
 // root for local development.
@@ -131,6 +158,10 @@ func NewPaths(dataDir string) Paths {
 		dataDir = env
 	}
 	bind := filepath.Join(dataDir, "bind")
+	ssl := "/ssl"
+	if env := os.Getenv("BIND9_SSL"); env != "" {
+		ssl = env
+	}
 	return Paths{
 		Data:     dataDir,
 		Options:  filepath.Join(dataDir, "options.json"),
@@ -143,6 +174,8 @@ func NewPaths(dataDir string) Paths {
 		Cache:    filepath.Join(bind, "cache"),
 		Log:      filepath.Join(bind, "log"),
 		QueryLog: filepath.Join(dataDir, "querylog"),
+		SSL:      ssl,
+		TLS:      filepath.Join(bind, "tls"),
 	}
 }
 
@@ -169,7 +202,7 @@ func (p Paths) CacheDump() string { return filepath.Join(p.Cache, "cache_dump.db
 
 // MkdirAll creates every directory in the layout.
 func (p Paths) MkdirAll() error {
-	for _, d := range []string{p.Bind, p.Zones, p.Keys, p.Dynamic, p.Cache, p.Log, p.QueryLog} {
+	for _, d := range []string{p.Bind, p.Zones, p.Keys, p.Dynamic, p.Cache, p.Log, p.QueryLog, p.TLS} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			return err
 		}

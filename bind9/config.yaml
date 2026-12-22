@@ -17,12 +17,21 @@ homeassistant_api: true
 hassio_api: true
 services:
   - mqtt:want
+map:
+  - type: ssl
+    read_only: true
 ports:
   53/udp: 53
   53/tcp: 53
+  853/tcp: 853
+  853/udp: 853
+  443/tcp: null
 ports_description:
   53/udp: DNS (UDP)
   53/tcp: DNS (TCP)
+  853/tcp: DNS over TLS
+  853/udp: DNS over QUIC
+  443/tcp: DNS over HTTPS (set a free host port to enable)
 options:
   forwarders:
     - 1.1.1.1
@@ -44,6 +53,11 @@ options:
   sensor_mode: auto
   publish_interval: 30
   log_level: info
+  dot: false
+  doh: false
+  doq: false
+  certfile: fullchain.pem
+  keyfile: privkey.pem
 schema:
   forwarders:
     - str
@@ -60,3 +74,8 @@ schema:
   sensor_mode: list(auto|mqtt|rest|off)
   publish_interval: int(10,3600)
   log_level: list(debug|info|warning|error)
+  dot: bool
+  doh: bool
+  doq: bool
+  certfile: str
+  keyfile: str

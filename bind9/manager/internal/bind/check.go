@@ -40,6 +40,16 @@ func (c *Checker) CheckZone(zone, file string) error {
 	return c.run("named-checkzone", "-k", "fail", "-n", "fail", "-i", "local", zone, file)
 }
 
+// SupportsDoH reports whether named was built with DNS-over-HTTPS. It
+// assumes support when named is not installed (local development).
+func SupportsDoH() bool {
+	out, err := exec.Command("named", "-V").CombinedOutput()
+	if err != nil {
+		return true
+	}
+	return !strings.Contains(string(out), "--disable-doh")
+}
+
 func cleanCheckOutput(out string, err error) string {
 	var lines []string
 	for _, l := range strings.Split(strings.TrimSpace(out), "\n") {
