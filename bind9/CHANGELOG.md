@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.1
+
+- Settings page uses one consistent layout: every setting is a row with its
+  label and help text on the left and the control on the right, with switches
+  for on/off options.
+
 ## 0.4.0
 
 - New **Settings** page that brings everything together: upstream DNS, access
