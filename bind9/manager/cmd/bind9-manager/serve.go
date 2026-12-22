@@ -14,6 +14,7 @@ import (
 	"bind9-manager/internal/bind"
 	"bind9-manager/internal/cache"
 	"bind9-manager/internal/config"
+	"bind9-manager/internal/monitor"
 	"bind9-manager/internal/override"
 	"bind9-manager/internal/render"
 	"bind9-manager/internal/service"
@@ -71,9 +72,21 @@ func serve(opts config.Options, paths config.Paths) error {
 
 	cacheCtl := &cache.Controller{RNDC: rndc, DumpPath: paths.CacheDump(), AfterFlush: engine.RefreshMatching}
 
+	mon := &monitor.Monitor{
+		StatsURL:    "http://127.0.0.1:8053",
+		Forwarders:  opts.Forwarders,
+		ForwardOnly: opts.ForwardOnly,
+		Store:       st,
+		Overrides:   engine,
+		Interval:    time.Duration(opts.PublishInterval) * time.Second,
+	}
+	go mon.Run(ctx)
+	svc.OnChange(func() { mon.Collect(ctx) })
+
 	srv := &api.Server{
 		Svc: svc, Supervisor: sup, Static: web.FS(),
 		Cache: cacheCtl, Overrides: engine, RNDC: rndc,
+		Monitor: mon, Context: ctx,
 	}
 	addr := os.Getenv("BIND9_LISTEN")
 	if addr == "" {

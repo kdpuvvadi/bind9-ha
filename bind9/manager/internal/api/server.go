@@ -2,6 +2,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -13,6 +14,7 @@ import (
 
 	"bind9-manager/internal/bind"
 	"bind9-manager/internal/cache"
+	"bind9-manager/internal/monitor"
 	"bind9-manager/internal/override"
 	"bind9-manager/internal/service"
 	"bind9-manager/internal/supervisor"
@@ -29,8 +31,18 @@ type Server struct {
 	Cache      *cache.Controller
 	Overrides  *override.Engine
 	RNDC       *bind.RNDC
+	Monitor    *monitor.Monitor
+	// Context bounds background work started by handlers.
+	Context context.Context
 
 	mux *http.ServeMux
+}
+
+func (s *Server) ctx() context.Context {
+	if s.Context != nil {
+		return s.Context
+	}
+	return context.Background()
 }
 
 // Handler builds the HTTP handler.
@@ -40,6 +52,7 @@ func (s *Server) Handler() http.Handler {
 	s.routeMeta()
 	s.routeCache()
 	s.routeOverrides()
+	s.routeStatus()
 	if s.Static != nil {
 		s.mux.Handle("GET /", http.FileServerFS(s.Static))
 	}
