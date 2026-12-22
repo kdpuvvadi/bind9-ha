@@ -111,31 +111,39 @@ func query(t *testing.T, addr, name string) *dns.Msg {
 	return resp
 }
 
-func TestRelay(t *testing.T) {
-	upstream, s := startUpstream(t)
+// startRelay runs a relay with the given query ACL. The ACLs are fixed once
+// Serve starts, so tests start a new server instead of changing them.
+func startRelay(t *testing.T, upstream string, allowQuery []string, log func(querylog.Entry)) *Server {
+	t.Helper()
 	cert, key := writeCert(t)
-	var mu sync.Mutex
-	var logged []querylog.Entry
 	srv := &Server{
 		Addr:           "127.0.0.1:0",
 		Upstream:       upstream,
 		Relay:          "127.0.0.2",
 		CertFile:       cert,
 		KeyFile:        key,
-		AllowQuery:     acl.Parse([]string{"any"}),
+		AllowQuery:     acl.Parse(allowQuery),
 		AllowRecursion: acl.Parse([]string{"10.0.0.0/8"}),
-		Log: func(e querylog.Entry) {
-			mu.Lock()
-			logged = append(logged, e)
-			mu.Unlock()
-		},
+		Log:            log,
 	}
 	if err := srv.Listen(); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	t.Cleanup(cancel)
 	go func() { _ = srv.Serve(ctx) }()
+	return srv
+}
+
+func TestRelay(t *testing.T) {
+	upstream, s := startUpstream(t)
+	var mu sync.Mutex
+	var logged []querylog.Entry
+	srv := startRelay(t, upstream, []string{"any"}, func(e querylog.Entry) {
+		mu.Lock()
+		logged = append(logged, e)
+		mu.Unlock()
+	})
 
 	resp := query(t, srv.LocalAddr().String(), "host.example.")
 	if resp.Rcode != dns.RcodeSuccess || len(resp.Answer) != 1 || resp.Id != 0 {
@@ -155,8 +163,8 @@ func TestRelay(t *testing.T) {
 	}
 	mu.Unlock()
 
-	srv.AllowQuery = acl.Parse([]string{"10.0.0.0/8"})
-	if resp := query(t, srv.LocalAddr().String(), "host.example."); resp.Rcode != dns.RcodeRefused {
+	refusing := startRelay(t, upstream, []string{"10.0.0.0/8"}, nil)
+	if resp := query(t, refusing.LocalAddr().String(), "host.example."); resp.Rcode != dns.RcodeRefused {
 		t.Fatalf("rcode = %s, want REFUSED", dns.RcodeToString[resp.Rcode])
 	}
 	s.mu.Lock()
