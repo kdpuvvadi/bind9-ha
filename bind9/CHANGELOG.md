@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.7.1
+## 0.8.1
 
 - Guide page: a Windows, macOS and Linux selector (set from your device and
   remembered) so each step shows commands for one platform, including how to
@@ -10,6 +10,17 @@
   reverse proxy that owns 443 forwards `/dns-query` to the app over plain
   HTTP on port 8080. `trusted_proxies` limits which proxies may connect and
   pass the real client address. The Guide has NGINX and Nginx Proxy Manager steps.
+
+## 0.8.0
+
+- Encrypted forwarders: use DNS over TLS (`tls://`), HTTPS (`https://`) and
+  QUIC (`quic://`) upstreams, with certificate checks. The Settings page has
+  presets for Cloudflare, Quad9, Google, AdGuard DNS and Mullvad, and warns
+  when some queries could still go unencrypted.
+- New `bootstrap_dns` option: plain servers used only to look up encrypted
+  upstreams' hostnames.
+- Plain forwarders can include a port, such as `192.168.1.1:5353`.
+- The Status page checks each upstream over its own protocol and shows it.
 
 ## 0.7.0
 

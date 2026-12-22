@@ -462,11 +462,12 @@
           </div>
           <div class="table-wrap">
             <table>
-              <thead><tr><th>Server</th><th>Status</th><th>Latency</th><th>Checked</th></tr></thead>
+              <thead><tr><th>Server</th><th>Protocol</th><th>Status</th><th>Latency</th><th>Checked</th></tr></thead>
               <tbody>
                 <template x-for="u in s.upstreams || []" :key="u.server">
                   <tr>
                     <td class="mono" x-text="u.server"></td>
+                    <td><span class="badge" :class="u.protocol && u.protocol !== 'dns' ? 'info' : ''" x-text="({dns: 'plain', tls: 'DoT', https: 'DoH', quic: 'DoQ'})[u.protocol] || 'plain'"></span></td>
                     <td>
                       <span class="badge" :class="u.up ? 'ok' : 'err'" x-text="u.up ? 'up' : 'down'"></span>
                       <span class="small muted" x-show="u.error" x-text="u.error"></span>
@@ -476,7 +477,7 @@
                   </tr>
                 </template>
                 <tr x-show="!(s.upstreams || []).length">
-                  <td colspan="4" class="muted">No forwarders configured; BIND resolves recursively from the root servers.</td>
+                  <td colspan="5" class="muted">No forwarders configured; BIND resolves recursively from the root servers.</td>
                 </tr>
               </tbody>
             </table>
@@ -807,9 +808,52 @@
                 <span class="badge">applies after restart</span>
               </div>
               <div class="settings">
-                <div class="setting top">
-                  <div><div class="setting-label">Forwarders</div><div class="setting-help">One address per line. Leave empty to resolve from the root servers.</div></div>
-                  <div class="setting-control"><textarea class="mono" :value="o.forwarders.join('\n')" @change="o.forwarders = lines($event.target.value)" placeholder="1.1.1.1"></textarea></div>
+                <div class="setting top wide">
+                  <div>
+                    <div class="setting-label">Forwarders</div>
+                    <div class="setting-help">
+                      One per line, or pick a provider below. Leave empty to resolve from the root servers.
+                      <ul class="formats">
+                        <li>Plain: <span class="mono">1.1.1.1</span> or <span class="mono">192.168.1.1:5353</span></li>
+                        <li>TLS: <span class="mono">tls://dns.quad9.net</span> or <span class="mono">tls://9.9.9.9#dns.quad9.net</span></li>
+                        <li>HTTPS: <span class="mono">https://cloudflare-dns.com/dns-query</span></li>
+                        <li>QUIC: <span class="mono">quic://dns.adguard-dns.com</span></li>
+                      </ul>
+                      <span class="mono">#name</span> is the certificate name when connecting by IP.
+                    </div>
+                  </div>
+                  <div class="setting-control stack">
+                    <textarea class="mono" rows="5" :value="o.forwarders.join('\n')" @change="o.forwarders = lines($event.target.value)" placeholder="1.1.1.1"></textarea>
+                    <select @change="addPreset($event.target.value); $event.target.value = ''">
+                      <option value="">Add a provider&hellip;</option>
+                      <template x-for="p in presets" :key="p.name">
+                        <optgroup :label="p.name">
+                          <template x-for="(list, kind) in p.servers" :key="kind">
+                            <option :value="p.name + '|' + kind" x-text="p.name + ': ' + kindLabel[kind]"></option>
+                          </template>
+                        </optgroup>
+                      </template>
+                    </select>
+                  </div>
+                </div>
+                <div class="setting-note" x-show="upstreams.encrypted && upstreams.plain">
+                  <div class="alert">
+                    Some forwarders are plain DNS. BIND sends each query to whichever forwarder answers fastest, so part of your
+                    traffic will not be encrypted. Remove the plain ones to encrypt everything.
+                  </div>
+                </div>
+                <div class="setting-note" x-show="upstreams.encrypted && !o.forward_only">
+                  <div class="alert">
+                    If every encrypted upstream fails, BIND falls back to resolving from the root servers, unencrypted.
+                    Turn on <em>Forward only</em> to keep all queries encrypted (lookups fail instead while upstreams are down).
+                  </div>
+                </div>
+                <div class="setting top wide" x-show="upstreams.encrypted">
+                  <div>
+                    <div class="setting-label">Bootstrap DNS</div>
+                    <div class="setting-help">Plain DNS servers, by IP, used only to look up the encrypted upstreams' hostnames. Not needed for upstreams given by IP.</div>
+                  </div>
+                  <div class="setting-control"><textarea class="mono" :value="o.bootstrap_dns.join('\n')" @change="o.bootstrap_dns = lines($event.target.value)" placeholder="1.1.1.1"></textarea></div>
                 </div>
                 <div class="setting">
                   <div><div class="setting-label">Forward only</div><div class="setting-help">Never fall back to full recursion when the forwarders fail.</div></div>

@@ -52,6 +52,36 @@ function fmtUntil(ts) {
 // Routing uses real paths under the Ingress base (set by the server in
 // <base href>), mirrored into Home Assistant's address bar so a browser
 // refresh reopens the same page: /<panel>/queries, /<panel>/zones/home.lan.
+// Public resolvers offered on the Settings page. Encrypted entries name the
+// certificate after # so they work without bootstrap lookups.
+const UPSTREAM_PRESETS = [
+  { name: "Cloudflare", servers: {
+    plain: ["1.1.1.1", "1.0.0.1"],
+    tls: ["tls://1.1.1.1#cloudflare-dns.com", "tls://1.0.0.1#cloudflare-dns.com"],
+    https: ["https://cloudflare-dns.com/dns-query"],
+  } },
+  { name: "Quad9", servers: {
+    plain: ["9.9.9.9", "149.112.112.112"],
+    tls: ["tls://9.9.9.9#dns.quad9.net", "tls://149.112.112.112#dns.quad9.net"],
+    https: ["https://dns.quad9.net/dns-query"],
+  } },
+  { name: "Google", servers: {
+    plain: ["8.8.8.8", "8.8.4.4"],
+    tls: ["tls://8.8.8.8#dns.google", "tls://8.8.4.4#dns.google"],
+    https: ["https://dns.google/dns-query"],
+  } },
+  { name: "AdGuard DNS", servers: {
+    plain: ["94.140.14.14", "94.140.15.15"],
+    tls: ["tls://94.140.14.14#dns.adguard-dns.com", "tls://94.140.15.15#dns.adguard-dns.com"],
+    https: ["https://dns.adguard-dns.com/dns-query"],
+    quic: ["quic://dns.adguard-dns.com"],
+  } },
+  { name: "Mullvad", servers: {
+    tls: ["tls://194.242.2.2#dns.mullvad.net"],
+    https: ["https://dns.mullvad.net/dns-query"],
+  } },
+];
+
 const ROUTES = { "": "zones", zones: "zones", cache: "cache", queries: "querylog", status: "status", settings: "settings", guide: "guide" };
 
 function basePath() {
@@ -624,6 +654,23 @@ document.addEventListener("alpine:init", () => {
     },
 
     lines(text) { return text.split(/[\n,]+/).map(s => s.trim()).filter(Boolean); },
+
+    presets: UPSTREAM_PRESETS,
+    kindLabel: { plain: "plain DNS", tls: "DNS over TLS", https: "DNS over HTTPS", quic: "DNS over QUIC" },
+
+    get upstreams() {
+      const list = (this.o && this.o.forwarders) || [];
+      const encrypted = list.filter(s => /^(tls|https|quic):\/\//i.test(s)).length;
+      return { encrypted, plain: list.length - encrypted };
+    },
+
+    addPreset(value) {
+      const [name, kind] = value.split("|");
+      const preset = this.presets.find(p => p.name === name);
+      if (!preset || !preset.servers[kind]) return;
+      const add = preset.servers[kind].filter(s => !this.o.forwarders.includes(s));
+      this.o.forwarders = [...this.o.forwarders, ...add];
+    },
 
     async loadOptions() {
       try { this.setView(await api("GET", "api/settings/options")); } catch (e) { this.notify(e.message, "err"); }

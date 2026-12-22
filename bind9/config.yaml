@@ -1,5 +1,5 @@
 name: BIND9 DNS Server
-version: "0.7.1"
+version: "0.8.1"
 slug: bind9
 description: BIND9 DNS server with zone management, automatic PTR records and TTL overrides
 url: https://www.isc.org/bind/
@@ -39,6 +39,9 @@ options:
     - 1.1.1.1
     - 9.9.9.9
   forward_only: false
+  bootstrap_dns:
+    - 1.1.1.1
+    - 9.9.9.9
   allow_recursion:
     - 127.0.0.0/8
     - 10.0.0.0/8
@@ -67,6 +70,8 @@ schema:
   forwarders:
     - str
   forward_only: bool
+  bootstrap_dns:
+    - str
   allow_recursion:
     - str
   allow_query:

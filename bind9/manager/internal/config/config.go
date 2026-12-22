@@ -10,12 +10,15 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"bind9-manager/internal/forwarder"
 )
 
 // Options mirrors the schema in bind9/config.yaml.
 type Options struct {
 	Forwarders       []string `json:"forwarders"`
 	ForwardOnly      bool     `json:"forward_only"`
+	BootstrapDNS     []string `json:"bootstrap_dns"`
 	AllowRecursion   []string `json:"allow_recursion"`
 	AllowQuery       []string `json:"allow_query"`
 	DNSSECValidation string   `json:"dnssec_validation"`
@@ -82,6 +85,7 @@ func (o *Options) UnmarshalJSON(b []byte) error {
 func Defaults() Options {
 	return Options{
 		Forwarders:       []string{"1.1.1.1", "9.9.9.9"},
+		BootstrapDNS:     []string{"1.1.1.1", "9.9.9.9"},
 		AllowRecursion:   []string{"127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"},
 		AllowQuery:       []string{"any"},
 		DNSSECValidation: "auto",
@@ -143,6 +147,18 @@ func (o Options) Validate() error {
 	if o.PublishInterval < 10 || o.PublishInterval > 3600 {
 		return fmt.Errorf("publish_interval must be between 10 and 3600 seconds")
 	}
+	fwds, err := forwarder.ParseAll(o.Forwarders)
+	if err != nil {
+		return fmt.Errorf("forwarders: %w", err)
+	}
+	if _, err := forwarder.NewBootstrap(nonEmpty(o.BootstrapDNS)); err != nil {
+		return err
+	}
+	for _, f := range fwds {
+		if _, isIP := f.Addr(); f.Encrypted() && !isIP && len(nonEmpty(o.BootstrapDNS)) == 0 {
+			return fmt.Errorf("bootstrap_dns: needed to look up %s", f.Host)
+		}
+	}
 	for _, p := range o.TrustedProxies {
 		p = strings.TrimSpace(p)
 		if p == "" {
@@ -163,6 +179,40 @@ func (o Options) Validate() error {
 		}
 	}
 	return nil
+}
+
+func nonEmpty(list []string) []string {
+	var out []string
+	for _, s := range list {
+		if s = strings.TrimSpace(s); s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// Upstreams splits the forwarders into those named queries directly and
+// the encrypted ones that go through the relay. Validate has already
+// checked them.
+func (o Options) Upstreams() (plain, encrypted []forwarder.Forwarder) {
+	all, _ := forwarder.ParseAll(o.Forwarders)
+	for _, f := range all {
+		if f.Encrypted() {
+			encrypted = append(encrypted, f)
+		} else {
+			plain = append(plain, f)
+		}
+	}
+	return plain, encrypted
+}
+
+// Bootstrap returns the resolver for encrypted upstream hostnames.
+func (o Options) Bootstrap() *forwarder.Bootstrap {
+	b, err := forwarder.NewBootstrap(nonEmpty(o.BootstrapDNS))
+	if err != nil {
+		b, _ = forwarder.NewBootstrap(nil)
+	}
+	return b
 }
 
 func oneOf(v string, allowed ...string) bool {
