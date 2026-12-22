@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -24,6 +25,40 @@ type Options struct {
 	SensorMode       string   `json:"sensor_mode"`
 	PublishInterval  int      `json:"publish_interval"`
 	LogLevel         string   `json:"log_level"`
+}
+
+// UnmarshalJSON accepts integer options as numbers or numeric strings: the
+// Supervisor stores list(8|16|24) selections as strings.
+func (o *Options) UnmarshalJSON(b []byte) error {
+	type plain Options
+	aux := struct {
+		*plain
+		ReverseV4Prefix json.Number `json:"reverse_v4_prefix"`
+		ReverseV6Prefix json.Number `json:"reverse_v6_prefix"`
+		PublishInterval json.Number `json:"publish_interval"`
+	}{plain: (*plain)(o)}
+	if err := json.Unmarshal(b, &aux); err != nil {
+		return err
+	}
+	for _, f := range []struct {
+		name string
+		num  json.Number
+		dst  *int
+	}{
+		{"reverse_v4_prefix", aux.ReverseV4Prefix, &o.ReverseV4Prefix},
+		{"reverse_v6_prefix", aux.ReverseV6Prefix, &o.ReverseV6Prefix},
+		{"publish_interval", aux.PublishInterval, &o.PublishInterval},
+	} {
+		if f.num == "" {
+			continue
+		}
+		n, err := strconv.Atoi(f.num.String())
+		if err != nil {
+			return fmt.Errorf("%s: %w", f.name, err)
+		}
+		*f.dst = n
+	}
+	return nil
 }
 
 // Defaults returns the same defaults as config.yaml, used when options.json
