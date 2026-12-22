@@ -1,49 +1,63 @@
-// Package querylog tails named's query log into daily files under /data,
+// Package querylog stores query log entries in daily files under /data,
 // prunes them by age and serves searches for the UI.
 package querylog
 
 import (
-	"regexp"
+	"encoding/json"
 	"strings"
 	"time"
 )
 
-// Entry is one logged query.
+// Entry is one logged query and, when known, how it was answered.
 type Entry struct {
 	Time   time.Time `json:"time"`
 	Client string    `json:"client"`
 	Name   string    `json:"name"`
 	Type   string    `json:"type"`
 	Flags  string    `json:"flags"`
+	// Protocol is udp, tcp, dot, doh, doq or doh-proxy.
+	Protocol string   `json:"protocol,omitempty"`
+	Rcode    string   `json:"rcode,omitempty"`
+	Answers  []Answer `json:"answers,omitempty"`
+	// ElapsedUS is the time named took to answer, in microseconds.
+	ElapsedUS int64 `json:"elapsed_us,omitempty"`
+	// Source is cache, local (a zone served here), forwarder or recursion.
+	Source string `json:"source,omitempty"`
+	// Upstream is the server named asked, when it had to ask one.
+	Upstream string `json:"upstream,omitempty"`
+	// ClientName is filled in from the zones when searching, not stored.
+	ClientName string `json:"client_name,omitempty"`
 }
 
-// Matches named's queries category, e.g.
-//
-//	2026-12-22T05:13:34.123Z client @0x7f... 192.168.1.10#53211 (google.com): query: google.com IN A +E(0)K (192.168.1.2)
-var lineRE = regexp.MustCompile(`^(.+?) client (?:@\S+ )?(\S+)#\d+(?: \([^)]*\))?: (?:view \S+: )?query: (\S+) \S+ (\S+) (\S*)`)
+// Answer is one record from the answer section.
+type Answer struct {
+	Type  string `json:"type"`
+	Value string `json:"value"`
+	TTL   uint32 `json:"ttl"`
+}
 
-// ParseLine parses one named query log line.
-func ParseLine(line string) (Entry, bool) {
-	m := lineRE.FindStringSubmatch(strings.TrimSpace(line))
-	if m == nil {
-		return Entry{}, false
-	}
-	t, err := time.Parse(time.RFC3339Nano, m[1])
+// MaxAnswers caps how many answer records are kept per entry.
+const MaxAnswers = 20
+
+// encode writes one JSON object per line in the daily files.
+func encode(e Entry) string {
+	e.ClientName = ""
+	b, err := json.Marshal(e)
 	if err != nil {
-		t, err = time.ParseInLocation("02-Jan-2006 15:04:05.000", m[1], time.Local)
-		if err != nil {
+		return ""
+	}
+	return string(b) + "\n"
+}
+
+// decode reads a JSON line, or the tab-separated format of earlier versions.
+func decode(line string) (Entry, bool) {
+	if strings.HasPrefix(line, "{") {
+		var e Entry
+		if err := json.Unmarshal([]byte(line), &e); err != nil || e.Time.IsZero() {
 			return Entry{}, false
 		}
+		return e, true
 	}
-	return Entry{Time: t.UTC(), Client: m[2], Name: m[3], Type: m[4], Flags: m[5]}, true
-}
-
-// encode and decode use one tab-separated line per entry in the daily files.
-func encode(e Entry) string {
-	return strings.Join([]string{e.Time.Format(time.RFC3339Nano), e.Client, e.Name, e.Type, e.Flags}, "\t") + "\n"
-}
-
-func decode(line string) (Entry, bool) {
 	f := strings.Split(line, "\t")
 	if len(f) != 5 {
 		return Entry{}, false
