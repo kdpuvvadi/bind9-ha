@@ -36,6 +36,13 @@ function fmtTime(ts) {
   return new Date(ts).toLocaleString();
 }
 
+function fmtLogTime(ts) {
+  const d = new Date(ts);
+  const time = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  if (d.toDateString() === new Date().toDateString()) return time;
+  return d.toLocaleDateString([], { month: "short", day: "numeric" }) + " " + time;
+}
+
 function fmtUntil(ts) {
   if (!ts || ts.startsWith("0001")) return "-";
   const s = (new Date(ts) - Date.now()) / 1000;
@@ -72,7 +79,7 @@ document.addEventListener("alpine:init", () => {
       this._toastTimer = setTimeout(() => (this.toast = null), kind === "err" ? 6000 : 3000);
     },
 
-    fmtDuration, fmtBytes, fmtTime, fmtUntil,
+    fmtDuration, fmtBytes, fmtTime, fmtUntil, fmtLogTime,
   }));
 
   Alpine.data("zonesPage", () => ({
@@ -358,6 +365,104 @@ document.addEventListener("alpine:init", () => {
       const q = encodeURIComponent(this.query);
       const out = await this.run(() => api("GET", "api/cache/search?q=" + q));
       if (out) this.results = out;
+    },
+  }));
+
+  Alpine.data("queryLogPage", () => ({
+    entries: [],
+    more: false,
+    busy: false,
+    live: true,
+    f: { q: "", client: "", type: "" },
+    types: ["A", "AAAA", "CNAME", "MX", "TXT", "PTR", "SRV", "NS", "SOA", "HTTPS", "SVCB", "ANY"],
+    settings: {},
+
+    init() {
+      this.load();
+      this.loadSettings();
+      this._poll = setInterval(() => { if (this.live) this.poll(); }, 5000);
+    },
+
+    destroy() { clearInterval(this._poll); },
+
+    query(extra = {}) {
+      const p = new URLSearchParams({ limit: "200", ...extra });
+      if (this.f.q) p.set("q", this.f.q);
+      if (this.f.client) p.set("client", this.f.client);
+      if (this.f.type) p.set("type", this.f.type);
+      return "api/querylog?" + p;
+    },
+
+    async load() {
+      this.busy = true;
+      try {
+        const res = await api("GET", this.query());
+        this.entries = res.entries;
+        this.more = res.more;
+      } catch (e) {
+        this.notify(e.message, "err");
+      } finally {
+        this.busy = false;
+      }
+    },
+
+    // Prepends entries newer than the top row, keeping any older pages loaded.
+    async poll() {
+      if (this.busy) return;
+      try {
+        const res = await api("GET", this.query());
+        if (!this.entries.length) { this.entries = res.entries; this.more = res.more; return; }
+        const top = new Date(this.entries[0].time);
+        const fresh = res.entries.filter(e => new Date(e.time) > top);
+        if (fresh.length) this.entries = fresh.concat(this.entries).slice(0, 5000);
+      } catch (e) { /* keep last list */ }
+    },
+
+    async older() {
+      if (!this.entries.length) return;
+      this.busy = true;
+      try {
+        const res = await api("GET", this.query({ before: this.entries[this.entries.length - 1].time }));
+        this.entries = this.entries.concat(res.entries);
+        this.more = res.more;
+      } catch (e) {
+        this.notify(e.message, "err");
+      } finally {
+        this.busy = false;
+      }
+    },
+
+    async loadSettings() {
+      try { this.settings = await api("GET", "api/querylog/settings"); } catch (e) { this.notify(e.message, "err"); }
+    },
+
+    async saveSettings() {
+      this.busy = true;
+      try {
+        const { enabled, retention_days } = this.settings;
+        this.settings = await api("PUT", "api/querylog/settings", { enabled, retention_days });
+        this.notify("Query log settings saved");
+      } catch (e) {
+        this.notify(e.message, "err");
+      } finally {
+        this.busy = false;
+      }
+    },
+
+    async clearLogs() {
+      if (!confirm("Delete all stored query logs?")) return;
+      this.busy = true;
+      try {
+        await api("DELETE", "api/querylog");
+        this.entries = [];
+        this.more = false;
+        this.notify("Query logs deleted");
+        await this.loadSettings();
+      } catch (e) {
+        this.notify(e.message, "err");
+      } finally {
+        this.busy = false;
+      }
     },
   }));
 

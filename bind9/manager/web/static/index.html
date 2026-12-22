@@ -14,6 +14,7 @@
     <nav>
       <a href="#/zones" :class="{active: route === 'zones' || route === 'zone'}">Zones</a>
       <a href="#/cache" :class="{active: route === 'cache'}">Cache &amp; TTL</a>
+      <a href="#/querylog" :class="{active: route === 'querylog'}">Query log</a>
       <a href="#/status" :class="{active: route === 'status'}">Status</a>
     </nav>
   </header>
@@ -326,6 +327,78 @@
               <p class="muted small" x-show="results.truncated">Showing the first matches only; refine the search.</p>
             </div>
           </template>
+        </div>
+      </section>
+    </template>
+
+    <template x-if="route === 'querylog'">
+      <section x-data="queryLogPage">
+        <div class="card">
+          <div class="row spread">
+            <h2>
+              Query log
+              <span class="badge warn" x-show="settings.enabled === false">logging off</span>
+            </h2>
+            <div class="row">
+              <label class="check"><input type="checkbox" x-model="live"> Live</label>
+              <button @click="load()" :disabled="busy">Refresh</button>
+            </div>
+          </div>
+          <form class="row" @submit.prevent="load()">
+            <input type="search" x-model.trim="f.q" @input.debounce.400ms="load()" placeholder="Name or client contains">
+            <input x-model.trim="f.client" @input.debounce.400ms="load()" placeholder="Client IP" style="width: 160px">
+            <select x-model="f.type" @change="load()">
+              <option value="">All types</option>
+              <template x-for="t in types" :key="t"><option :value="t" x-text="t"></option></template>
+            </select>
+            <button type="button" class="link" x-show="f.q || f.client || f.type" @click="f = {q: '', client: '', type: ''}; load()">Clear filters</button>
+          </form>
+          <div class="table-wrap" style="margin-top: 12px">
+            <table>
+              <thead><tr><th>Time</th><th>Client</th><th>Name</th><th>Type</th><th>Flags</th></tr></thead>
+              <tbody>
+                <template x-for="(e, i) in entries" :key="e.time + e.client + e.name + i">
+                  <tr>
+                    <td class="small" x-text="fmtLogTime(e.time)" :title="fmtTime(e.time)"></td>
+                    <td class="mono"><button class="link" @click="f.client = e.client; load()" x-text="e.client"></button></td>
+                    <td class="mono"><button class="link" @click="f.q = e.name; load()" x-text="e.name"></button></td>
+                    <td><span class="badge" x-text="e.type"></span></td>
+                    <td class="mono small muted" x-text="e.flags"></td>
+                  </tr>
+                </template>
+                <tr x-show="!entries.length && !busy">
+                  <td colspan="5" class="muted" x-text="settings.enabled === false ? 'Query logging is turned off.' : 'No queries logged yet.'"></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="row spread" style="margin-top: 12px">
+            <span class="muted small" x-text="entries.length + ' shown'"></span>
+            <button x-show="more" @click="older()" :disabled="busy">Load older</button>
+          </div>
+          <p class="muted small">
+            Flags: <span class="mono">+</span> recursion requested, <span class="mono">E</span> EDNS,
+            <span class="mono">T</span> TCP, <span class="mono">S</span> signed, <span class="mono">D</span> DNSSEC OK,
+            <span class="mono">C</span> checking disabled, <span class="mono">K</span> cookie.
+            Queries are logged, not responses.
+          </p>
+        </div>
+
+        <div class="card">
+          <h2>Query log settings</h2>
+          <form class="grid" @submit.prevent="saveSettings()">
+            <label class="check"><input type="checkbox" x-model="settings.enabled"> Log queries</label>
+            <label>Keep logs for (days)<input x-model.number="settings.retention_days" type="number" min="1" max="365" required></label>
+            <button class="primary" :disabled="busy">Save settings</button>
+          </form>
+          <div class="row spread" style="margin-top: 12px">
+            <span class="muted small" x-show="settings.usage">
+              Stored: <span x-text="settings.usage && settings.usage.days"></span> day(s),
+              <span x-text="settings.usage && fmtBytes(settings.usage.bytes)"></span><span x-show="settings.usage && settings.usage.oldest">, since <span x-text="settings.usage && settings.usage.oldest"></span></span>
+            </span>
+            <button class="danger" @click="clearLogs()" :disabled="busy">Delete all logs</button>
+          </div>
+          <p class="muted small">Logs older than the retention period are deleted automatically, one file per day.</p>
         </div>
       </section>
     </template>
