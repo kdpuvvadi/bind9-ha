@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0
+
+- Query log page with live updates, filters and paging.
+- Query log settings: turn logging on or off and keep logs for 1–365 days
+  (default 7).
+
 ## 0.1.2
 
 - Names sharing an IP no longer show a PTR warning. The zone apex now gets
