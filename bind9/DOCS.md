@@ -18,6 +18,7 @@ sidebar.
 - Per-hostname TTL overrides for names this server doesn't manage, such as
   `google.com`.
 - A searchable query log with configurable retention.
+- DNS over TLS, HTTPS and QUIC using Home Assistant's existing certificate.
 - Home Assistant entities for server status, zones, upstream servers and query
   statistics, plus buttons to reload BIND and flush the cache.
 
@@ -50,6 +51,11 @@ or Pi-hole) is already using it, change one of the port mappings on the
 | `sensor_mode` | `auto` | How entities are published: `auto`, `mqtt`, `rest` or `off`. |
 | `publish_interval` | `30` | Seconds between statistics updates. |
 | `log_level` | `info` | Manager log level. |
+| `dot` | `false` | Serve DNS over TLS on port 853/tcp. |
+| `doh` | `false` | Serve DNS over HTTPS at `/dns-query` (container port 443/tcp). |
+| `doq` | `false` | Serve DNS over QUIC on port 853/udp. |
+| `certfile` | `fullchain.pem` | Certificate in Home Assistant's `/ssl` folder. |
+| `keyfile` | `privkey.pem` | Private key in Home Assistant's `/ssl` folder. |
 
 Zones, records, cache settings and TTL overrides are not app options. They live
 in the web UI and are stored in `/data/store.json`, which is included in Home
@@ -100,7 +106,7 @@ TTL for that name.
 ## Query log
 
 The **Query log** page lists the queries BIND receives: time, client, name,
-type and flags. It updates live every 5 seconds. You can filter by text,
+type and flags. It updates live every 3 seconds. You can filter by text,
 client IP or record type, and click a client or name to filter on it.
 **Load older** pages back through history.
 
@@ -109,6 +115,37 @@ to keep (1–365, default 7). Logs are stored in `/data/querylog` as one file pe
 day, and days older than the retention period are deleted automatically.
 **Delete all logs** removes them immediately. Only queries are logged, not
 responses, and query logs are included in Home Assistant backups.
+
+## Encrypted DNS
+
+If Home Assistant already has a certificate (for example from the Let's
+Encrypt or DuckDNS app), the server can reuse it for encrypted DNS:
+
+| Protocol | Option | Port | Client address |
+| --- | --- | --- | --- |
+| DNS over TLS | `dot` | 853/tcp | `ha.example.com` |
+| DNS over HTTPS | `doh` | 443/tcp | `https://ha.example.com/dns-query` |
+| DNS over QUIC | `doq` | 853/udp | `quic://ha.example.com` |
+
+1. Make sure the certificate and key are in `/ssl` (`fullchain.pem` and
+   `privkey.pem` by default), or set `certfile` and `keyfile`.
+2. Turn on the protocols you want and restart the app.
+3. For DNS over HTTPS, set a free host port for `443/tcp` on the **Network**
+   tab. It is off by default because the host's port 443 is often used by
+   another app, such as a reverse proxy.
+4. Clients must connect using a name on the certificate, and that name must
+   resolve to this server on your network. You can add an A record for it in
+   a zone here.
+
+The **Status** page lists the active endpoints and the certificate's names and
+expiry date. The certificate is checked every 15 minutes, and renewals are
+picked up without a restart.
+
+BIND serves DoT and DoH itself. BIND doesn't support DNS over QUIC, so the app
+handles QUIC and passes each query on to BIND. `allow_query` and
+`allow_recursion` still apply (`localnets` is treated as loopback plus private
+ranges), TTL overrides still apply, and the query log shows the real client
+with the flag `Q`.
 
 ## Home Assistant entities
 

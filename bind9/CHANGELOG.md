@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0
+
+- DNS over TLS (853/tcp), DNS over HTTPS (`/dns-query`, container port 443)
+  and DNS over QUIC (853/udp), using Home Assistant's certificate from `/ssl`.
+  All three are off by default; turn them on with `dot`, `doh` and `doq`.
+- Certificate renewals are picked up automatically.
+- The Status page shows the encrypted endpoints and the certificate's expiry.
+
 ## 0.2.4
 
 - Query log live view polls every 3 seconds, refreshes as soon as the page
