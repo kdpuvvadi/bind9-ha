@@ -1,0 +1,145 @@
+package render
+
+import (
+	"fmt"
+	"net/netip"
+	"path/filepath"
+	"strings"
+	"text/template"
+
+	"bind9-manager/internal/config"
+	"bind9-manager/internal/store"
+)
+
+var aclKeywords = map[string]bool{"any": true, "none": true, "localhost": true, "localnets": true}
+
+type confZone struct {
+	Name string
+	File string
+}
+
+type confData struct {
+	RNDCKey        string
+	Directory      string
+	DumpFile       string
+	AllowQuery     []string
+	AllowRecursion []string
+	Forwarders     []string
+	ForwardOnly    bool
+	DNSSEC         string
+	Zones          []confZone
+}
+
+var confTmpl = template.Must(template.New("named.conf").Parse(`// Managed by bind9-manager. Manual edits are overwritten.
+include "{{.RNDCKey}}";
+
+controls {
+	inet 127.0.0.1 port 953 allow { 127.0.0.1; } keys { "rndc-key"; };
+};
+
+statistics-channels {
+	inet 127.0.0.1 port 8053 allow { 127.0.0.1; };
+};
+
+acl "query_clients" { {{range .AllowQuery}}{{.}}; {{end}}};
+acl "recursion_clients" { {{range .AllowRecursion}}{{.}}; {{end}}};
+
+options {
+	directory "{{.Directory}}";
+	dump-file "{{.DumpFile}}";
+	listen-on { any; };
+	listen-on-v6 { any; };
+	allow-query { query_clients; };
+	recursion yes;
+	allow-recursion { recursion_clients; };
+	allow-query-cache { recursion_clients; };
+	allow-transfer { none; };
+	dnssec-validation {{.DNSSEC}};
+{{- if .Forwarders}}
+	forwarders { {{range .Forwarders}}{{.}}; {{end}}};
+	forward {{if .ForwardOnly}}only{{else}}first{{end}};
+{{- end}}
+	version none;
+	hostname none;
+	server-id none;
+};
+{{range .Zones}}
+zone "{{.Name}}" {
+	type primary;
+	file "{{.File}}";
+	allow-update { none; };
+};
+{{end}}`))
+
+// NamedConf renders named.conf for the given options and zones.
+func NamedConf(o config.Options, d *store.Data, p config.Paths) (string, error) {
+	query, err := aclList(o.AllowQuery, "allow_query")
+	if err != nil {
+		return "", err
+	}
+	recursion, err := aclList(o.AllowRecursion, "allow_recursion")
+	if err != nil {
+		return "", err
+	}
+	var forwarders []string
+	for _, f := range o.Forwarders {
+		a, err := netip.ParseAddr(strings.TrimSpace(f))
+		if err != nil {
+			return "", fmt.Errorf("forwarders: %q is not an IP address", f)
+		}
+		forwarders = append(forwarders, a.String())
+	}
+	dnssec := o.DNSSECValidation
+	if dnssec == "" {
+		dnssec = "auto"
+	}
+	cd := confData{
+		RNDCKey:        slash(p.RNDCKey()),
+		Directory:      slash(p.Cache),
+		DumpFile:       slash(p.CacheDump()),
+		AllowQuery:     query,
+		AllowRecursion: recursion,
+		Forwarders:     forwarders,
+		ForwardOnly:    o.ForwardOnly,
+		DNSSEC:         dnssec,
+	}
+	for _, z := range d.Zones {
+		cd.Zones = append(cd.Zones, confZone{Name: z.Name, File: slash(p.ZoneFile(z.Name))})
+	}
+	var b strings.Builder
+	if err := confTmpl.Execute(&b, cd); err != nil {
+		return "", err
+	}
+	return b.String(), nil
+}
+
+func aclList(in []string, field string) ([]string, error) {
+	var out []string
+	for _, e := range in {
+		e = strings.TrimSpace(e)
+		switch {
+		case e == "":
+			continue
+		case aclKeywords[e]:
+			out = append(out, e)
+		case strings.Contains(e, "/"):
+			pfx, err := netip.ParsePrefix(e)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %q is not a valid CIDR", field, e)
+			}
+			out = append(out, pfx.Masked().String())
+		default:
+			a, err := netip.ParseAddr(e)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %q is not a valid address", field, e)
+			}
+			out = append(out, a.String())
+		}
+	}
+	if len(out) == 0 {
+		out = []string{"none"}
+	}
+	return out, nil
+}
+
+func slash(p string) string { return filepath.ToSlash(p) }
