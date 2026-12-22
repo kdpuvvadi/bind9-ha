@@ -19,6 +19,8 @@ sidebar.
   `google.com`.
 - A searchable query log with configurable retention.
 - DNS over TLS, HTTPS and QUIC using Home Assistant's existing certificate.
+- Import and export zone files one at a time, and back up or restore
+  everything as a single file.
 - Home Assistant entities for server status, zones, upstream servers and query
   statistics, plus buttons to reload BIND and flush the cache.
 
@@ -157,6 +159,32 @@ handles QUIC and passes each query on to BIND. `allow_query` and
 `allow_recursion` still apply (`localnets` is treated as loopback plus private
 ranges), TTL overrides still apply, and the query log shows the real client
 with the flag `Q`.
+
+## Import, export and backup
+
+**Single zones.** Each zone has an **Export** link on the Zones page and a
+**Download** button on its page, which save the zone as a standard BIND zone
+file. **Import zone file** on the Zones page accepts a zone file from this app
+or from any other server that exports standard zone files, such as another
+BIND install:
+
+- The zone name comes from the form, then `$ORIGIN`, then the SOA record.
+- A new zone takes its name server, admin email and timers from the SOA.
+- If the zone already exists, choose **Add missing records** (merge) or
+  **Replace all records**. Automatic PTR records are never touched.
+- Supported record types are imported; anything else (DNSSEC records, `$INCLUDE`,
+  names outside the zone) is skipped and listed after the import.
+- PTR records are created for imported A and AAAA records as usual.
+
+A zone page also has **Import into this zone** for the same thing on one zone.
+
+**Full backup.** Settings > **Backup & restore** downloads one JSON file with
+every zone and record, the cache, query log and TTL override settings, and the
+app settings. Query logs and statistics are not included. **Restore**
+replaces all zones and those settings with the file's contents; the whole
+restore is validated first and nothing changes if any part fails. Turn on
+**Also restore app settings** to bring back the app settings too; they apply
+after a restart.
 
 ## Home Assistant entities
 
