@@ -23,12 +23,12 @@ func main() {
 		slog.Error("load options", "err", err)
 		os.Exit(1)
 	}
+	setupLogging(opts.LogLevel)
 	switch os.Args[1] {
 	case "init":
 		err = initBind(opts, paths)
 	case "serve":
-		slog.Info("starting", "forwarders", opts.Forwarders)
-		select {}
+		err = serve(opts, paths)
 	default:
 		err = fmt.Errorf("unknown command %q", os.Args[1])
 	}
