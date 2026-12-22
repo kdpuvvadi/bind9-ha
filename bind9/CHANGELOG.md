@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.4
+
+- Query log live view polls every 3 seconds, refreshes as soon as the page
+  becomes visible again, and shows when it last updated.
+- API responses are never cached by the browser or proxies.
+
 ## 0.2.3
 
 - Total queries and the NXDOMAIN, SERVFAIL and cache hit rates now survive
