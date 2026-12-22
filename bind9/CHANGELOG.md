@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.7.1
+
+- Guide page: a Windows, macOS and Linux selector (set from your device and
+  remembered) so each step shows commands for one platform, including how to
+  set the DNS server by hand and how to test.
+- DNS over HTTPS when port 443 is taken by Home Assistant: map 443/tcp to
+  another host port such as 8443, or turn on the new `doh_proxy` option so a
+  reverse proxy that owns 443 forwards `/dns-query` to the app over plain
+  HTTP on port 8080. `trusted_proxies` limits which proxies may connect and
+  pass the real client address. The Guide has NGINX and Nginx Proxy Manager steps.
+
 ## 0.7.0
 
 - New Guide page with basic setup steps using this server's address. When
