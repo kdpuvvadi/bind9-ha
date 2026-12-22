@@ -131,7 +131,7 @@ document.addEventListener("alpine:init", () => {
     interceptLink(e) {
       if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
       const a = e.target.closest("a[href]");
-      if (!a || a.target) return;
+      if (!a || a.target || a.hasAttribute("download")) return;
       const url = new URL(a.href);
       if (url.origin !== location.origin || !url.pathname.startsWith(basePath())) return;
       e.preventDefault();
@@ -157,6 +157,8 @@ document.addEventListener("alpine:init", () => {
     busy: false,
     kind: "forward",
     form: { name: "", cidr: "", primary_ns: "", ns_address: "", admin_email: "", ttl: 3600 },
+    showImport: false,
+    imp: { name: "", mode: "merge", text: "", skipped: [] },
 
     init() {
       this.load();
@@ -195,6 +197,29 @@ document.addEventListener("alpine:init", () => {
       }
     },
 
+    async pickFile(e) {
+      const f = e.target.files[0];
+      this.imp.text = f ? await f.text() : "";
+      this.imp.skipped = [];
+      if (f && !this.imp.name) this.imp.name = zoneNameFromFile(f.name, this.imp.text);
+    },
+
+    async importZone() {
+      this.busy = true;
+      try {
+        const res = await api("POST", "api/zones/import", { name: this.imp.name, text: this.imp.text, mode: this.imp.mode });
+        this.notify(importSummary(res));
+        this.imp = { name: "", mode: this.imp.mode, text: "", skipped: res.skipped || [] };
+        this.$refs.zoneFile.value = "";
+        await this.load();
+        this.loadMeta();
+      } catch (e) {
+        this.notify(e.message, "err");
+      } finally {
+        this.busy = false;
+      }
+    },
+
     async remove(z) {
       const extra = z.kind === "forward" ? " Automatic PTR records for its hosts are removed too." : "";
       if (!confirm(`Delete zone ${z.name} and all its records?${extra}`)) return;
@@ -208,6 +233,21 @@ document.addEventListener("alpine:init", () => {
       }
     },
   }));
+
+  // Prefill the zone name from $ORIGIN, the SOA owner, or a file name such
+  // as home.lan.zone or db.home.lan.
+  function zoneNameFromFile(fileName, text) {
+    const origin = text.match(/^\$ORIGIN\s+(\S+)/im);
+    if (origin) return origin[1].replace(/\.$/, "");
+    const soa = text.match(/^(\S+\.)\s+(?:\d+\s+)?(?:IN\s+)?SOA\b/im);
+    if (soa) return soa[1].replace(/\.$/, "");
+    return fileName.replace(/^db\./, "").replace(/\.(zone|db|txt)$/i, "");
+  }
+
+  function importSummary(res) {
+    const skipped = (res.skipped || []).length;
+    return `${res.created ? "Created" : "Updated"} ${res.zone}: ${res.added} record(s) imported` + (skipped ? `, ${skipped} skipped` : "");
+  }
 
   const blankRecord = () => ({ name: "", type: "A", value: "", ttl: null, priority: 10, weight: 0, port: 0 });
   const placeholders = {
@@ -225,6 +265,9 @@ document.addEventListener("alpine:init", () => {
     file: null,
     rec: blankRecord(),
     settings: {},
+    impText: "",
+    impMode: "merge",
+    impSkipped: [],
 
     init() {
       this.load();
@@ -325,6 +368,28 @@ document.addEventListener("alpine:init", () => {
         await api("PUT", this.url(), this.settings);
         this.notify("Zone settings saved");
         await this.load();
+      } catch (e) {
+        this.notify(e.message, "err");
+      } finally {
+        this.busy = false;
+      }
+    },
+
+    async pickFile(e) {
+      const f = e.target.files[0];
+      this.impText = f ? await f.text() : "";
+      this.impSkipped = [];
+    },
+
+    async importFile() {
+      if (this.impMode === "replace" && !confirm(`Replace all records in ${this.zone.name} with the file's records?`)) return;
+      this.busy = true;
+      try {
+        const res = await api("POST", "api/zones/import", { name: this.zone.name, text: this.impText, mode: this.impMode });
+        this.notify(importSummary(res));
+        this.impSkipped = res.skipped || [];
+        await this.load();
+        this.loadMeta();
       } catch (e) {
         this.notify(e.message, "err");
       } finally {
@@ -533,6 +598,8 @@ document.addEventListener("alpine:init", () => {
     busy: false,
     cache: {},
     ql: {},
+    backupText: "",
+    restoreOptions: false,
 
     init() {
       this.loadOptions();
@@ -613,6 +680,23 @@ document.addEventListener("alpine:init", () => {
     async clearLogs() {
       if (!confirm("Delete all stored query logs?")) return;
       if (await this.run(() => api("DELETE", "api/querylog"), "Query logs deleted")) await this.loadQueryLog();
+    },
+
+    async pickBackup(e) {
+      const f = e.target.files[0];
+      this.backupText = f ? await f.text() : "";
+    },
+
+    async restoreBackup() {
+      let backup;
+      try { backup = JSON.parse(this.backupText); } catch { this.notify("That file is not valid JSON", "err"); return; }
+      const zones = backup && backup.data && backup.data.zones ? backup.data.zones.length : 0;
+      if (!confirm(`Replace all zones, records and settings with this backup (${zones} zones)?`)) return;
+      const res = await this.run(() => api("POST", "api/backup/restore", { backup, restore_options: this.restoreOptions }));
+      if (!res) return;
+      this.notify(`Restored ${res.zones} zone(s) and ${res.overrides} TTL override(s)` + (res.restart_required ? ". Restart to apply app settings." : ""));
+      await Promise.all([this.loadOptions(), this.loadCache(), this.loadQueryLog()]);
+      this.loadMeta();
     },
   }));
 

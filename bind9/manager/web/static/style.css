@@ -84,6 +84,11 @@ button.danger { color: var(--danger); }
 button.link { border: none; background: none; color: var(--primary); padding: 4px 6px; }
 button.link.danger { color: var(--danger); }
 button:disabled { opacity: .5; cursor: default; }
+a.button {
+  display: inline-block; text-decoration: none; border-radius: 8px; padding: 8px 14px;
+  border: 1px solid var(--border); background: var(--card); color: var(--text);
+}
+a.link-btn { color: var(--primary); padding: 4px 6px; text-decoration: none; }
 
 .badge {
   display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px;

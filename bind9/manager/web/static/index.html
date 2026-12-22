@@ -37,7 +37,10 @@
         <div class="card">
           <div class="row spread">
             <h2>Zones</h2>
-            <span class="muted small" x-text="zones.length + ' zones'"></span>
+            <div class="row">
+              <span class="muted small" x-text="zones.length + ' zones'"></span>
+              <button @click="showImport = !showImport" x-text="showImport ? 'Close import' : 'Import zone file'"></button>
+            </div>
           </div>
           <div class="table-wrap">
             <table>
@@ -56,13 +59,40 @@
                     <td x-text="z.record_count"></td>
                     <td class="mono" x-text="z.serial"></td>
                     <td x-text="fmtDuration(z.ttl)"></td>
-                    <td class="actions"><button class="link danger" @click="remove(z)">Delete</button></td>
+                    <td class="actions">
+                      <a class="link-btn" :href="'api/zones/' + encodeURIComponent(z.name) + '/file?download=1'" download>Export</a>
+                      <button class="link danger" @click="remove(z)">Delete</button>
+                    </td>
                   </tr>
                 </template>
                 <tr x-show="!zones.length && !loading"><td colspan="6" class="muted">No zones yet. Create one below.</td></tr>
               </tbody>
             </table>
           </div>
+        </div>
+
+        <div class="card" x-show="showImport">
+          <h2>Import zone file</h2>
+          <form class="grid" @submit.prevent="importZone()">
+            <label class="wide">Zone file (BIND master format)<input type="file" x-ref="zoneFile" @change="pickFile($event)" accept=".zone,.db,.txt,text/plain" required></label>
+            <label>Zone name<input x-model.trim="imp.name" placeholder="from $ORIGIN or SOA"></label>
+            <label>If the zone exists
+              <select x-model="imp.mode">
+                <option value="merge">Add missing records</option>
+                <option value="replace">Replace all records</option>
+              </select>
+            </label>
+            <button class="primary" :disabled="busy || !imp.text">Import</button>
+          </form>
+          <div class="alert" x-show="imp.skipped.length" style="margin-top: 12px">
+            <strong>Skipped records</strong>
+            <ul><template x-for="s in imp.skipped" :key="s"><li class="mono small" x-text="s"></li></template></ul>
+          </div>
+          <p class="muted small">
+            Works with files exported here or from another DNS server. Supported types are imported
+            (A, AAAA, CNAME, MX, TXT, SRV, NS, CAA, PTR); others such as DNSSEC records are skipped and listed.
+            A new zone takes its SOA settings from the file.
+          </p>
         </div>
 
         <div class="card">
@@ -201,9 +231,25 @@
             <div class="card">
               <div class="row spread">
                 <h2>Zone file</h2>
-                <button @click="toggleFile()" x-text="file === null ? 'Show' : 'Hide'"></button>
+                <div class="row">
+                  <button @click="toggleFile()" x-text="file === null ? 'Show' : 'Hide'"></button>
+                  <a class="button" :href="url('/file?download=1')" download>Download</a>
+                </div>
               </div>
               <pre class="zonefile mono" x-show="file !== null" x-text="file"></pre>
+              <h3>Import into this zone</h3>
+              <form class="row" @submit.prevent="importFile()">
+                <input type="file" @change="pickFile($event)" accept=".zone,.db,.txt,text/plain" required>
+                <select x-model="impMode">
+                  <option value="merge">Add missing records</option>
+                  <option value="replace">Replace all records</option>
+                </select>
+                <button class="primary" :disabled="busy || !impText">Import</button>
+              </form>
+              <div class="alert" x-show="impSkipped.length" style="margin-top: 12px">
+                <strong>Skipped records</strong>
+                <ul><template x-for="s in impSkipped" :key="s"><li class="mono small" x-text="s"></li></template></ul>
+              </div>
             </div>
           </div>
         </template>
@@ -705,6 +751,29 @@
             </div>
           </div>
         </template>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>Backup &amp; restore</h2>
+          </div>
+          <div class="settings">
+            <div class="setting">
+              <div><div class="setting-label">Export backup</div><div class="setting-help">One JSON file with all zones and records, cache, query log and TTL override settings, and the app settings above. Query logs and statistics are not included.</div></div>
+              <div class="setting-control"><a class="button" href="api/backup" download>Download backup</a></div>
+            </div>
+            <div class="setting">
+              <div><div class="setting-label">Backup file</div><div class="setting-help">A file exported from this page.</div></div>
+              <div class="setting-control"><input type="file" accept=".json,application/json" @change="pickBackup($event)"></div>
+            </div>
+            <div class="setting">
+              <div><div class="setting-label">Also restore app settings</div><div class="setting-help">Upstream DNS, access control, sensors, encryption and the rest. These apply after a restart.</div></div>
+              <div class="setting-control"><input type="checkbox" class="switch" x-model="restoreOptions"></div>
+            </div>
+          </div>
+          <div class="card-actions">
+            <button class="danger" @click="restoreBackup()" :disabled="busy || !backupText">Restore</button>
+          </div>
+        </div>
 
         <div class="savebar" x-show="dirty" x-transition>
           <span class="grow">Unsaved app settings. They are saved to the app's configuration and apply after a restart.</span>
