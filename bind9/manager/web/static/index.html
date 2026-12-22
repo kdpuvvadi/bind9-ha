@@ -477,7 +477,7 @@
     </template>
 
     <template x-if="route === 'settings'">
-      <section x-data="settingsPage">
+      <section x-data="settingsPage" class="settings-page">
         <div class="alert" x-show="restarting">Restarting the app&hellip; this page reloads when it is back.</div>
         <div class="alert row spread" x-show="restartRequired && !dirty && !restarting">
           <span>Saved app settings apply after a restart.</span>
@@ -487,128 +487,221 @@
         <template x-if="o">
           <div>
             <div class="card">
-              <h2>Upstream DNS <span class="badge">restart</span></h2>
-              <form class="grid" @submit.prevent>
-                <label class="wide">Forwarders, one per line (empty resolves from the root servers)
-                  <textarea class="mono" :value="o.forwarders.join('\n')" @change="o.forwarders = lines($event.target.value)" placeholder="1.1.1.1"></textarea>
-                </label>
-                <label>DNSSEC validation
-                  <select x-model="o.dnssec_validation">
-                    <option value="auto">auto</option><option value="yes">yes</option><option value="no">no</option>
-                  </select>
-                </label>
-                <label class="check"><input type="checkbox" x-model="o.forward_only"> Forward only (never recurse)</label>
-              </form>
+              <div class="card-head">
+                <h2>Upstream DNS</h2>
+                <span class="badge">applies after restart</span>
+              </div>
+              <div class="settings">
+                <div class="setting top">
+                  <div><div class="setting-label">Forwarders</div><div class="setting-help">One address per line. Leave empty to resolve from the root servers.</div></div>
+                  <div class="setting-control"><textarea class="mono" :value="o.forwarders.join('\n')" @change="o.forwarders = lines($event.target.value)" placeholder="1.1.1.1"></textarea></div>
+                </div>
+                <div class="setting">
+                  <div><div class="setting-label">Forward only</div><div class="setting-help">Never fall back to full recursion when the forwarders fail.</div></div>
+                  <div class="setting-control"><input type="checkbox" class="switch" x-model="o.forward_only"></div>
+                </div>
+                <div class="setting">
+                  <div><div class="setting-label">DNSSEC validation</div><div class="setting-help">BIND's dnssec-validation setting.</div></div>
+                  <div class="setting-control">
+                    <select x-model="o.dnssec_validation">
+                      <option value="auto">auto</option><option value="yes">yes</option><option value="no">no</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
             </div>
 
             <div class="card">
-              <h2>Access control <span class="badge">restart</span></h2>
-              <form class="grid" @submit.prevent>
-                <label class="wide">Allow queries from (CIDRs, addresses, any, localnets)
-                  <textarea class="mono" :value="o.allow_query.join('\n')" @change="o.allow_query = lines($event.target.value)" placeholder="any"></textarea>
-                </label>
-                <label class="wide">Allow recursion from
-                  <textarea class="mono" :value="o.allow_recursion.join('\n')" @change="o.allow_recursion = lines($event.target.value)" placeholder="192.168.0.0/16"></textarea>
-                </label>
-              </form>
-              <p class="muted small">Clients outside "allow recursion" only get answers for zones hosted here.</p>
+              <div class="card-head">
+                <h2>Access control</h2>
+                <span class="badge">applies after restart</span>
+              </div>
+              <div class="settings">
+                <div class="setting top">
+                  <div><div class="setting-label">Allow queries from</div><div class="setting-help">CIDRs, addresses, <span class="mono">any</span> or <span class="mono">localnets</span>, one per line.</div></div>
+                  <div class="setting-control"><textarea class="mono" :value="o.allow_query.join('\n')" @change="o.allow_query = lines($event.target.value)" placeholder="any"></textarea></div>
+                </div>
+                <div class="setting top">
+                  <div><div class="setting-label">Allow recursion from</div><div class="setting-help">Other clients only get answers for zones hosted here.</div></div>
+                  <div class="setting-control"><textarea class="mono" :value="o.allow_recursion.join('\n')" @change="o.allow_recursion = lines($event.target.value)" placeholder="192.168.0.0/16"></textarea></div>
+                </div>
+              </div>
             </div>
           </div>
         </template>
 
-        <div class="card">
-          <h2>Cache &amp; TTL <span class="badge ok">instant</span></h2>
-          <form class="grid" @submit.prevent="saveCache()">
-            <label>Minimum cache TTL (s, max 90)<input x-model.number="cache.min_cache_ttl" type="number" min="0" max="90"></label>
-            <label>Maximum cache TTL (s)<input x-model.number="cache.max_cache_ttl" type="number" min="0"></label>
-            <label>Minimum negative TTL (s, max 90)<input x-model.number="cache.min_ncache_ttl" type="number" min="0" max="90"></label>
-            <label>Maximum negative TTL (s)<input x-model.number="cache.max_ncache_ttl" type="number" min="0" max="604800"></label>
-            <label>Cache size<input x-model.trim="cache.max_cache_size" placeholder="90%, 512m, unlimited"></label>
-            <label class="check"><input type="checkbox" x-model="cache.serve_stale"> Serve stale answers when upstream is down</label>
-            <label x-show="cache.serve_stale">Keep stale answers for (s)<input x-model.number="cache.max_stale_ttl" type="number" min="0"></label>
-            <button class="primary" :disabled="busy">Save cache settings</button>
-          </form>
-          <p class="muted small">
-            BIND caps the global minimum TTL at 90 seconds. For longer minimums on specific hostnames, use
-            <a href="cache">TTL overrides</a>.
-          </p>
-        </div>
-
-        <div class="card">
-          <h2>Query log <span class="badge ok">instant</span></h2>
-          <form class="grid" @submit.prevent="saveQueryLog()">
-            <label class="check"><input type="checkbox" x-model="ql.enabled"> Log queries</label>
-            <label>Keep logs for (days)<input x-model.number="ql.retention_days" type="number" min="1" max="365" required></label>
-            <button class="primary" :disabled="busy">Save query log settings</button>
-          </form>
-          <div class="row spread" style="margin-top: 12px">
-            <span class="muted small" x-show="ql.usage">
-              Stored: <span x-text="ql.usage && ql.usage.days"></span> day(s),
-              <span x-text="ql.usage && fmtBytes(ql.usage.bytes)"></span><span x-show="ql.usage && ql.usage.oldest">, since <span x-text="ql.usage && ql.usage.oldest"></span></span>
-            </span>
-            <button class="danger" @click="clearLogs()" :disabled="busy">Delete all logs</button>
+        <form class="card" @submit.prevent="saveCache()">
+          <div class="card-head">
+            <h2>Cache &amp; TTL</h2>
+            <span class="badge ok">applies immediately</span>
           </div>
-        </div>
+          <div class="settings">
+            <div class="setting">
+              <div><div class="setting-label">Minimum cache TTL</div><div class="setting-help">Seconds. BIND allows at most 90; use <a href="cache">TTL overrides</a> for longer minimums.</div></div>
+              <div class="setting-control"><input x-model.number="cache.min_cache_ttl" type="number" min="0" max="90"></div>
+            </div>
+            <div class="setting">
+              <div><div class="setting-label">Maximum cache TTL</div><div class="setting-help">Seconds.</div></div>
+              <div class="setting-control"><input x-model.number="cache.max_cache_ttl" type="number" min="0"></div>
+            </div>
+            <div class="setting">
+              <div><div class="setting-label">Minimum negative TTL</div><div class="setting-help">Seconds to cache NXDOMAIN and empty answers, at most 90.</div></div>
+              <div class="setting-control"><input x-model.number="cache.min_ncache_ttl" type="number" min="0" max="90"></div>
+            </div>
+            <div class="setting">
+              <div><div class="setting-label">Maximum negative TTL</div><div class="setting-help">Seconds.</div></div>
+              <div class="setting-control"><input x-model.number="cache.max_ncache_ttl" type="number" min="0" max="604800"></div>
+            </div>
+            <div class="setting">
+              <div><div class="setting-label">Cache size</div><div class="setting-help">For example <span class="mono">90%</span>, <span class="mono">512m</span> or <span class="mono">unlimited</span>.</div></div>
+              <div class="setting-control"><input x-model.trim="cache.max_cache_size" placeholder="90%"></div>
+            </div>
+            <div class="setting">
+              <div><div class="setting-label">Serve stale answers</div><div class="setting-help">Keep answering from cache when upstream servers are down.</div></div>
+              <div class="setting-control"><input type="checkbox" class="switch" x-model="cache.serve_stale"></div>
+            </div>
+            <div class="setting" x-show="cache.serve_stale">
+              <div><div class="setting-label">Keep stale answers for</div><div class="setting-help">Seconds.</div></div>
+              <div class="setting-control"><input x-model.number="cache.max_stale_ttl" type="number" min="0"></div>
+            </div>
+          </div>
+          <div class="card-actions">
+            <button class="primary" :disabled="busy">Save</button>
+          </div>
+        </form>
+
+        <form class="card" @submit.prevent="saveQueryLog()">
+          <div class="card-head">
+            <h2>Query log</h2>
+            <span class="badge ok">applies immediately</span>
+          </div>
+          <div class="settings">
+            <div class="setting">
+              <div><div class="setting-label">Log queries</div><div class="setting-help">Record every query BIND receives.</div></div>
+              <div class="setting-control"><input type="checkbox" class="switch" x-model="ql.enabled"></div>
+            </div>
+            <div class="setting">
+              <div><div class="setting-label">Keep logs for</div><div class="setting-help">Days, 1 to 365. Older days are deleted automatically.</div></div>
+              <div class="setting-control"><input x-model.number="ql.retention_days" type="number" min="1" max="365" required></div>
+            </div>
+            <div class="setting">
+              <div>
+                <div class="setting-label">Stored logs</div>
+                <div class="setting-help" x-show="ql.usage">
+                  <span x-text="ql.usage && ql.usage.days"></span> day(s), <span x-text="ql.usage && fmtBytes(ql.usage.bytes)"></span><span x-show="ql.usage && ql.usage.oldest">, since <span x-text="ql.usage && ql.usage.oldest"></span></span>
+                </div>
+              </div>
+              <div class="setting-control"><button type="button" class="danger" @click="clearLogs()" :disabled="busy">Delete all logs</button></div>
+            </div>
+          </div>
+          <div class="card-actions">
+            <button class="primary" :disabled="busy">Save</button>
+          </div>
+        </form>
 
         <template x-if="o">
           <div>
             <div class="card">
-              <h2>Reverse DNS <span class="badge">restart</span></h2>
-              <form class="grid" @submit.prevent>
-                <label class="check"><input type="checkbox" x-model="o.auto_ptr"> Automatic PTR records</label>
-                <label class="check"><input type="checkbox" x-model="o.auto_reverse_zones"> Create reverse zones</label>
-                <label>IPv4 reverse zone size
-                  <select x-model.number="o.reverse_v4_prefix">
-                    <option :value="8" :selected="o.reverse_v4_prefix == 8">/8</option>
-                    <option :value="16" :selected="o.reverse_v4_prefix == 16">/16</option>
-                    <option :value="24" :selected="o.reverse_v4_prefix == 24">/24</option>
-                  </select>
-                </label>
-                <label>IPv6 reverse zone size (multiple of 4)<input x-model.number="o.reverse_v6_prefix" type="number" min="4" max="124" step="4"></label>
-              </form>
+              <div class="card-head">
+                <h2>Reverse DNS</h2>
+                <span class="badge">applies after restart</span>
+              </div>
+              <div class="settings">
+                <div class="setting">
+                  <div><div class="setting-label">Automatic PTR records</div><div class="setting-help">Create a PTR record for every A and AAAA record.</div></div>
+                  <div class="setting-control"><input type="checkbox" class="switch" x-model="o.auto_ptr"></div>
+                </div>
+                <div class="setting">
+                  <div><div class="setting-label">Create reverse zones</div><div class="setting-help">Add reverse zones as needed for automatic PTRs.</div></div>
+                  <div class="setting-control"><input type="checkbox" class="switch" x-model="o.auto_reverse_zones"></div>
+                </div>
+                <div class="setting">
+                  <div><div class="setting-label">IPv4 reverse zone size</div><div class="setting-help">Prefix length of created IPv4 reverse zones.</div></div>
+                  <div class="setting-control">
+                    <select x-model.number="o.reverse_v4_prefix">
+                      <option :value="8" :selected="o.reverse_v4_prefix == 8">/8</option>
+                      <option :value="16" :selected="o.reverse_v4_prefix == 16">/16</option>
+                      <option :value="24" :selected="o.reverse_v4_prefix == 24">/24</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="setting">
+                  <div><div class="setting-label">IPv6 reverse zone size</div><div class="setting-help">Prefix length, a multiple of 4.</div></div>
+                  <div class="setting-control"><input x-model.number="o.reverse_v6_prefix" type="number" min="4" max="124" step="4"></div>
+                </div>
+              </div>
             </div>
 
             <div class="card">
-              <h2>Home Assistant sensors <span class="badge">restart</span></h2>
-              <form class="grid" @submit.prevent>
-                <label>Publishing mode
-                  <select x-model="o.sensor_mode">
-                    <option value="auto">auto (MQTT, else REST)</option>
-                    <option value="mqtt">MQTT</option>
-                    <option value="rest">REST</option>
-                    <option value="off">off</option>
-                  </select>
-                </label>
-                <label>Update interval (s)<input x-model.number="o.publish_interval" type="number" min="10" max="3600"></label>
-              </form>
-              <p class="muted small">Currently publishing via <span class="badge info" x-text="meta.publisher || 'off'"></span></p>
+              <div class="card-head">
+                <h2>Home Assistant sensors</h2>
+                <span class="badge">applies after restart</span>
+              </div>
+              <div class="settings">
+                <div class="setting">
+                  <div><div class="setting-label">Publishing mode</div><div class="setting-help">Currently publishing via <span class="badge info" x-text="meta.publisher || 'off'"></span></div></div>
+                  <div class="setting-control">
+                    <select x-model="o.sensor_mode">
+                      <option value="auto">Auto (MQTT, else REST)</option>
+                      <option value="mqtt">MQTT</option>
+                      <option value="rest">REST</option>
+                      <option value="off">Off</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="setting">
+                  <div><div class="setting-label">Update interval</div><div class="setting-help">Seconds between statistics updates, 10 to 3600.</div></div>
+                  <div class="setting-control"><input x-model.number="o.publish_interval" type="number" min="10" max="3600"></div>
+                </div>
+              </div>
             </div>
 
             <div class="card">
-              <h2>Encrypted DNS <span class="badge">restart</span></h2>
-              <form class="grid" @submit.prevent>
-                <label class="check"><input type="checkbox" x-model="o.dot"> DNS over TLS (853/tcp)</label>
-                <label class="check"><input type="checkbox" x-model="o.doh"> DNS over HTTPS (443/tcp)</label>
-                <label class="check"><input type="checkbox" x-model="o.doq"> DNS over QUIC (853/udp)</label>
-                <label>Certificate file in /ssl<input x-model.trim="o.certfile" class="mono"></label>
-                <label>Key file in /ssl<input x-model.trim="o.keyfile" class="mono"></label>
-              </form>
-              <p class="muted small">
-                Uses Home Assistant's certificate. For DNS over HTTPS, also set a host port for 443/tcp on the app's
-                Network tab. Active endpoints are listed on the <a href="status">Status</a> page.
-              </p>
+              <div class="card-head">
+                <h2>Encrypted DNS</h2>
+                <span class="badge">applies after restart</span>
+              </div>
+              <div class="settings">
+                <div class="setting">
+                  <div><div class="setting-label">DNS over TLS</div><div class="setting-help">Port 853/tcp.</div></div>
+                  <div class="setting-control"><input type="checkbox" class="switch" x-model="o.dot"></div>
+                </div>
+                <div class="setting">
+                  <div><div class="setting-label">DNS over HTTPS</div><div class="setting-help">Container port 443/tcp; set a host port on the app's Network tab.</div></div>
+                  <div class="setting-control"><input type="checkbox" class="switch" x-model="o.doh"></div>
+                </div>
+                <div class="setting">
+                  <div><div class="setting-label">DNS over QUIC</div><div class="setting-help">Port 853/udp.</div></div>
+                  <div class="setting-control"><input type="checkbox" class="switch" x-model="o.doq"></div>
+                </div>
+                <div class="setting">
+                  <div><div class="setting-label">Certificate file</div><div class="setting-help">In Home Assistant's <span class="mono">/ssl</span> folder.</div></div>
+                  <div class="setting-control"><input x-model.trim="o.certfile" class="mono"></div>
+                </div>
+                <div class="setting">
+                  <div><div class="setting-label">Key file</div><div class="setting-help">In Home Assistant's <span class="mono">/ssl</span> folder.</div></div>
+                  <div class="setting-control"><input x-model.trim="o.keyfile" class="mono"></div>
+                </div>
+              </div>
+              <p class="muted small card-note">Active endpoints and the certificate's expiry are on the <a href="status">Status</a> page.</p>
             </div>
 
             <div class="card">
-              <h2>Logging <span class="badge">restart</span></h2>
-              <form class="grid" @submit.prevent>
-                <label>Manager log level
-                  <select x-model="o.log_level">
-                    <option value="debug">debug</option><option value="info">info</option>
-                    <option value="warning">warning</option><option value="error">error</option>
-                  </select>
-                </label>
-              </form>
+              <div class="card-head">
+                <h2>Logging</h2>
+                <span class="badge">applies after restart</span>
+              </div>
+              <div class="settings">
+                <div class="setting">
+                  <div><div class="setting-label">Manager log level</div><div class="setting-help">Detail shown in the app's log.</div></div>
+                  <div class="setting-control">
+                    <select x-model="o.log_level">
+                      <option value="debug">debug</option><option value="info">info</option>
+                      <option value="warning">warning</option><option value="error">error</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
         </template>
