@@ -523,6 +523,17 @@
 
     <template x-if="route === 'guide'">
       <section x-data="guidePage" class="guide">
+        <div class="platform-bar">
+          <span class="muted">Show commands for</span>
+          <div class="tabs" role="tablist">
+            <template x-for="p in platforms" :key="p.id">
+              <button type="button" role="tab" :class="{ active: os === p.id }" :aria-selected="os === p.id" @click="setOS(p.id)" x-text="p.label"></button>
+            </template>
+          </div>
+          <span class="muted small" x-show="os === 'windows'">Run commands in PowerShell.</span>
+          <span class="muted small" x-show="os !== 'windows'">Run commands in Terminal.</span>
+        </div>
+
         <div class="card">
           <h2>Basic setup</h2>
           <div class="alert err" x-show="dnsDisabled">
@@ -537,7 +548,8 @@
               <strong>Check the server answers.</strong>
               This server's address is <span class="mono" x-text="ip"></span><template x-if="(meta.server_addresses || []).length > 1"><span> (also <span class="mono" x-text="meta.server_addresses.slice(1).join(', ')"></span>)</span></template>.
               From a computer on your network, run:
-              <pre class="cmd mono" x-text="'nslookup home-assistant.io ' + ip"></pre>
+              <pre class="cmd mono" x-text="lookup('home-assistant.io')"></pre>
+              <p class="muted small" x-show="os === 'linux'"><span class="mono">dig</span> is in the <span class="mono">dnsutils</span> package (Debian, Ubuntu) or <span class="mono">bind-utils</span> (Fedora).</p>
               You should get an address back. If the request times out, check that port 53 is mapped on the app's Network tab.
               If the answer is "refused", add the computer's network to <em>Allow recursion from</em> in <a href="settings">Settings</a>.
             </li>
@@ -545,7 +557,7 @@
               <strong>Add your local names.</strong>
               On <a href="./">Zones</a>, create a zone such as <span class="mono">home.lan</span> and add A records for your devices,
               for example <span class="mono">nas &rarr; 192.168.1.10</span>. PTR records for reverse lookups are created automatically. Test it with:
-              <pre class="cmd mono" x-text="'nslookup nas.home.lan ' + ip"></pre>
+              <pre class="cmd mono" x-text="lookup('nas.home.lan')"></pre>
               Avoid <span class="mono">.local</span>, which is reserved for mDNS. <span class="mono">.lan</span>, <span class="mono">.home.arpa</span> or a domain you own all work.
             </li>
             <li>
@@ -553,11 +565,25 @@
               In your router's DHCP (LAN) settings, set the DNS server to <span class="mono" x-text="ip"></span>, then reconnect devices or wait
               for their lease to renew. Don't add a public DNS server as the second server: devices pick either one at random, so local names
               would only work some of the time.
-              <p class="muted small">
-                To test on one device first, set its DNS server by hand: on Windows under Settings &rarr; Network &amp; internet &rarr; your
-                connection &rarr; DNS server assignment, on macOS under System Settings &rarr; Network &rarr; Details &rarr; DNS, and on phones
-                in the Wi-Fi network's settings with a static IP or DNS option.
-              </p>
+              <p>To test on one computer first, set its DNS server by hand:</p>
+              <div x-show="os === 'windows'">
+                <p>Settings &rarr; Network &amp; internet &rarr; your connection &rarr; DNS server assignment &rarr; Edit &rarr; Manual, or in PowerShell as administrator
+                  (<span class="mono">Get-NetAdapter</span> lists the adapter names):</p>
+                <pre class="cmd mono" x-text="'Set-DnsClientServerAddress -InterfaceAlias &quot;Wi-Fi&quot; -ServerAddresses ' + ip + '\nipconfig /flushdns'"></pre>
+                <p class="muted small">To undo: <span class="mono">Set-DnsClientServerAddress -InterfaceAlias "Wi-Fi" -ResetServerAddresses</span></p>
+              </div>
+              <div x-show="os === 'macos'">
+                <p>System Settings &rarr; Network &rarr; your connection &rarr; Details &rarr; DNS, or in Terminal
+                  (<span class="mono">networksetup -listallnetworkservices</span> lists the service names):</p>
+                <pre class="cmd mono" x-text="'sudo networksetup -setdnsservers Wi-Fi ' + ip + '\nsudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder'"></pre>
+                <p class="muted small">To undo: <span class="mono">sudo networksetup -setdnsservers Wi-Fi empty</span></p>
+              </div>
+              <div x-show="os === 'linux'">
+                <p>With NetworkManager (<span class="mono">nmcli connection show</span> lists the connection names):</p>
+                <pre class="cmd mono" x-text="'nmcli connection modify &quot;CONNECTION&quot; ipv4.dns ' + ip + ' ipv4.ignore-auto-dns yes\nnmcli connection up &quot;CONNECTION&quot;\nresolvectl flush-caches'"></pre>
+                <p class="muted small">To undo: <span class="mono">nmcli connection modify "CONNECTION" ipv4.dns "" ipv4.ignore-auto-dns no</span>, then bring the connection up again.</p>
+              </div>
+              <p class="muted small">On phones, set it in the Wi-Fi network's settings with a static IP or DNS option.</p>
             </li>
             <li>
               <strong>Give the server a fixed address.</strong>
@@ -612,7 +638,7 @@
               </li>
               <li>
                 <strong>Check the name.</strong>
-                <pre class="cmd mono" x-text="'nslookup ' + host + ' ' + ip"></pre>
+                <pre class="cmd mono" x-text="lookup(host)"></pre>
               </li>
             </ol>
           </div>
@@ -629,19 +655,30 @@
               <tr><th>Hostname</th><td class="mono" x-text="host"></td></tr>
               <tr><th>Port</th><td class="mono" x-text="(dotPort || 853) + '/tcp'"></td></tr>
             </table>
-            <h3>Set up a device</h3>
+            <h3>Set up this computer</h3>
+            <p x-show="os === 'windows'">
+              Windows Settings only offer DNS over HTTPS, so turn on DoH for this computer, or use an app such as AdGuard with
+              <span class="mono" x-text="'tls://' + host + withPort(dotPort, 853)"></span>.
+            </p>
+            <p x-show="os === 'macos'">
+              macOS needs a DNS settings profile. Apps such as DNSecure create one: choose DNS over TLS, server
+              <span class="mono" x-text="host"></span>, address <span class="mono" x-text="ip"></span>, then install the profile under
+              System Settings &rarr; Privacy &amp; Security &rarr; Profiles.
+            </p>
+            <div x-show="os === 'linux'">
+              <p>With systemd-resolved, set this in <span class="mono">/etc/systemd/resolved.conf</span>:</p>
+              <pre class="cmd mono" x-text="'[Resolve]\nDNS=' + ip + '#' + host + '\nDNSOverTLS=yes'"></pre>
+              <pre class="cmd mono">sudo systemctl restart systemd-resolved</pre>
+            </div>
+            <h3>Other devices</h3>
             <ul>
               <li><strong>Android 9+:</strong> Settings &rarr; Network &amp; internet &rarr; Private DNS &rarr; Private DNS provider hostname &rarr; <span class="mono" x-text="host"></span>.</li>
-              <li>
-                <strong>Linux with systemd-resolved:</strong> in <span class="mono">/etc/systemd/resolved.conf</span>, set
-                <pre class="cmd mono" x-text="'DNS=' + ip + '#' + host + '\nDNSOverTLS=yes'"></pre>
-                then run <span class="mono">sudo systemctl restart systemd-resolved</span>.
-              </li>
+              <li><strong>iOS:</strong> needs a DNS settings profile, which apps such as DNSecure create.</li>
               <li><strong>Routers:</strong> OpenWrt (with stubby), pfSense, OPNsense and others can forward to a DoT server: use <span class="mono" x-text="ip"></span>, port 853 and TLS name <span class="mono" x-text="host"></span>.</li>
             </ul>
             <h3>Test</h3>
-            <pre class="cmd mono" x-text="'kdig @' + ip + ' -p ' + (dotPort || 853) + ' +tls-ca +tls-hostname=' + host + ' home-assistant.io'"></pre>
-            <p class="muted small"><span class="mono">kdig</span> is in the <span class="mono">knot-dnsutils</span> package. The query log shows DoT queries like any other.</p>
+            <pre class="cmd mono" x-text="kdig(dotPort || 853, '')"></pre>
+            <p class="muted small"><span x-text="kdigInstall"></span> The query log shows DoT queries like any other.</p>
           </div>
         </template>
 
@@ -659,18 +696,34 @@
               <tr><th>URL</th><td class="mono" x-text="dohURL"></td></tr>
               <tr><th>Port</th><td class="mono" x-text="dohPort ? dohPort + '/tcp' : 'not mapped'"></td></tr>
             </table>
-            <h3>Set up a device</h3>
+            <h3>Set up this computer</h3>
+            <div x-show="os === 'windows'">
+              <p>
+                Windows 11: Settings &rarr; Network &amp; internet &rarr; your connection &rarr; DNS server assignment &rarr; Edit &rarr; Manual.
+                Enter <span class="mono" x-text="ip"></span>, set DNS over HTTPS to <em>On (manual template)</em> and the template to
+                <span class="mono" x-text="dohURL"></span>. Or in PowerShell as administrator:
+              </p>
+              <pre class="cmd mono" x-text="'Add-DnsClientDohServerAddress -ServerAddress ' + ip + ' -DohTemplate ' + dohURL + ' -AllowFallbackToUdp $false -AutoUpgrade $true\nSet-DnsClientServerAddress -InterfaceAlias &quot;Wi-Fi&quot; -ServerAddresses ' + ip"></pre>
+            </div>
+            <p x-show="os === 'macos'">
+              macOS needs a DNS settings profile. Apps such as DNSecure create one: choose DNS over HTTPS, URL
+              <span class="mono" x-text="dohURL"></span>, then install the profile under System Settings &rarr; Privacy &amp; Security &rarr; Profiles.
+            </p>
+            <div x-show="os === 'linux'">
+              <p>
+                systemd-resolved doesn't support DoH, so use DNS over TLS for the whole system, or run a local forwarder such as
+                <span class="mono">dnsproxy</span> and point the system at <span class="mono">127.0.0.1</span>:
+              </p>
+              <pre class="cmd mono" x-text="'sudo dnsproxy -l 127.0.0.1 -p 53 -u ' + dohURL"></pre>
+            </div>
+            <h3>Browsers</h3>
             <ul>
               <li><strong>Firefox:</strong> Settings &rarr; Privacy &amp; Security &rarr; DNS over HTTPS &rarr; Max Protection &rarr; Custom &rarr; <span class="mono" x-text="dohURL"></span>.</li>
               <li><strong>Chrome and Edge:</strong> Settings &rarr; Privacy and security &rarr; Security &rarr; Use secure DNS &rarr; Add custom DNS service provider &rarr; <span class="mono" x-text="dohURL"></span>.</li>
-              <li>
-                <strong>Windows 11:</strong> Settings &rarr; Network &amp; internet &rarr; your connection &rarr; DNS server assignment &rarr; Edit &rarr; Manual.
-                Enter <span class="mono" x-text="ip"></span>, set DNS over HTTPS to <em>On (manual template)</em> and the template to <span class="mono" x-text="dohURL"></span>.
-              </li>
-              <li><strong>iOS and macOS:</strong> need a DNS configuration profile; apps such as DNSecure can create one from the URL.</li>
             </ul>
+            <p class="muted small">iOS also needs a DNS settings profile, which apps such as DNSecure create from the URL.</p>
             <h3>Test</h3>
-            <pre class="cmd mono" x-text="'curl --doh-url ' + dohURL + ' -sI https://home-assistant.io'"></pre>
+            <pre class="cmd mono" x-text="curl + ' --doh-url ' + dohURL + ' -sI https://home-assistant.io'"></pre>
             <p class="muted small">A response means the lookup went through this server. The browser's own setting only affects that browser.</p>
           </div>
         </template>
@@ -708,7 +761,7 @@
               and add the proxy's address to <em>Trusted proxies</em> in <a href="settings">Settings</a>.
             </p>
             <h3>Test</h3>
-            <pre class="cmd mono" x-text="'curl --doh-url https://YOUR-DOMAIN/dns-query -sI https://home-assistant.io'"></pre>
+            <pre class="cmd mono" x-text="curl + ' --doh-url https://YOUR-DOMAIN/dns-query -sI https://home-assistant.io'"></pre>
             <p class="muted small">
               Only the trusted proxies can connect; anything else gets HTTP 403. The query log shows the client address the proxy
               passes on, with the flag <span class="mono">H</span>.
@@ -731,8 +784,8 @@
             </ul>
             <p class="muted small">Operating systems and browsers don't support DoQ yet, so it needs an app like these.</p>
             <h3>Test</h3>
-            <pre class="cmd mono" x-text="'kdig @' + ip + ' -p ' + (doqPort || 853) + ' +quic +tls-ca +tls-hostname=' + host + ' home-assistant.io'"></pre>
-            <p class="muted small">Needs <span class="mono">kdig</span> 3.3 or newer. DoQ queries show in the query log with the flag <span class="mono">Q</span>.</p>
+            <pre class="cmd mono" x-text="kdig(doqPort || 853, ' +quic')"></pre>
+            <p class="muted small"><span x-text="kdigInstall"></span> DoQ needs kdig 3.3 or newer. DoQ queries show in the query log with the flag <span class="mono">Q</span>.</p>
           </div>
         </template>
       </section>

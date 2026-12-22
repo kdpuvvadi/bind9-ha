@@ -116,6 +116,17 @@ a.link-btn { color: var(--primary); padding: 4px 6px; text-decoration: none; }
 .guide ul { padding-left: 20px; }
 .guide ul li { margin-bottom: 8px; }
 .guide h2 .badge { vertical-align: middle; margin-left: 6px; }
+.platform-bar {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  position: sticky; top: 56px; z-index: 5; margin: -24px -24px 20px; padding: 12px 24px;
+  background: var(--bg); border-bottom: 1px solid var(--border);
+}
+.tabs { display: inline-flex; background: var(--badge); border-radius: 8px; padding: 3px; gap: 2px; }
+.tabs button {
+  border: 0; background: transparent; color: var(--muted); padding: 6px 14px; border-radius: 6px;
+  font: inherit; cursor: pointer;
+}
+.tabs button.active { background: var(--card); color: var(--primary); font-weight: 500; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12); }
 pre.cmd {
   background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px;
   margin: 8px 0; overflow-x: auto; white-space: pre; user-select: all;
