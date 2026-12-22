@@ -31,6 +31,7 @@ type Snapshot struct {
 	BootTime         time.Time         `json:"boot_time"`
 	UptimeSeconds    int64             `json:"uptime_seconds"`
 	QueriesTotal     uint64            `json:"queries_total"`
+	StatsSince       time.Time         `json:"stats_since"`
 	QPS              float64           `json:"queries_per_second"`
 	NXDomainRate     float64           `json:"nxdomain_rate"`
 	ServFailRate     float64           `json:"servfail_rate"`
@@ -54,6 +55,8 @@ type Monitor struct {
 	Store       *store.Store
 	Overrides   interface{ Statuses() []override.Status }
 	Interval    time.Duration
+	// Totals, if set, keeps counters across named restarts.
+	Totals *Totals
 
 	mu        sync.Mutex
 	last      Snapshot
@@ -81,6 +84,9 @@ func (m *Monitor) Run(ctx context.Context) {
 	if interval <= 0 {
 		interval = 30 * time.Second
 	}
+	if m.Totals != nil {
+		go m.trackTotals(ctx)
+	}
 	t := time.NewTicker(interval)
 	defer t.Stop()
 	for {
@@ -90,6 +96,36 @@ func (m *Monitor) Run(ctx context.Context) {
 			return
 		case <-t.C:
 		}
+	}
+}
+
+// trackTotals samples counters more often than full snapshots so that little
+// is lost when named stops, plus once more on shutdown.
+func (m *Monitor) trackTotals(ctx context.Context) {
+	t := time.NewTicker(5 * time.Second)
+	defer t.Stop()
+	sample := func(ctx context.Context) {
+		if s, err := bind.FetchStats(ctx, m.StatsURL); err == nil {
+			m.Totals.Observe(s, time.Now())
+		}
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			final, cancel := context.WithTimeout(context.Background(), time.Second)
+			sample(final)
+			cancel()
+			return
+		case <-t.C:
+			sample(ctx)
+		}
+	}
+}
+
+// ResetTotals zeroes the cumulative counters.
+func (m *Monitor) ResetTotals() {
+	if m.Totals != nil {
+		m.Totals.Reset(time.Now())
 	}
 }
 
@@ -114,7 +150,12 @@ func (m *Monitor) Collect(ctx context.Context) Snapshot {
 		snap.Error = err.Error()
 		slog.Debug("statistics channel unavailable", "err", err)
 	} else {
-		applyStats(&snap, stats, prev)
+		totals, since := countersOf(stats), stats.BootTime
+		if m.Totals != nil {
+			totals, since = m.Totals.Observe(stats, time.Now())
+		}
+		applyStats(&snap, stats, prev, totals)
+		snap.StatsSince = since
 	}
 
 	snap.Upstreams = upstream.ProbeAll(ctx, m.Forwarders, 2*time.Second)
@@ -147,20 +188,20 @@ func (m *Monitor) Collect(ctx context.Context) Snapshot {
 	return snap
 }
 
-// applyStats fills counters, ratios (percent, since boot) and the query
-// rate (since the previous sample).
-func applyStats(snap *Snapshot, s bind.Stats, prev *bind.Stats) {
+// applyStats fills cumulative counters and ratios from totals, and the query
+// rate (since the previous sample) from the raw named counters.
+func applyStats(snap *Snapshot, s bind.Stats, prev *bind.Stats, t Counters) {
 	snap.Running = true
 	snap.Version = s.Version
 	snap.BootTime = s.BootTime
 	snap.UptimeSeconds = int64(s.CurrentTime.Sub(s.BootTime).Seconds())
-	snap.QueriesTotal = s.Queries
+	snap.QueriesTotal = t.Queries
 	snap.RecursiveClients = s.RecursClients
 	snap.CacheBytes = s.CacheBytes
 	snap.CacheRRsets = s.CacheRRsets
-	snap.NXDomainRate = percent(s.NXDomain, s.Queries)
-	snap.ServFailRate = percent(s.ServFail, s.Queries)
-	snap.CacheHitRatio = percent(s.CacheHits, s.CacheHits+s.CacheMisses)
+	snap.NXDomainRate = percent(t.NXDomain, t.Queries)
+	snap.ServFailRate = percent(t.ServFail, t.Queries)
+	snap.CacheHitRatio = percent(t.CacheHits, t.CacheHits+t.CacheMisses)
 	if prev != nil && s.BootTime.Equal(prev.BootTime) && s.Queries >= prev.Queries {
 		if dt := s.CurrentTime.Sub(prev.CurrentTime).Seconds(); dt > 0 {
 			snap.QPS = round(float64(s.Queries-prev.Queries)/dt, 2)

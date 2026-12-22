@@ -81,6 +81,7 @@ func serve(opts config.Options, paths config.Paths) error {
 		Store:       st,
 		Overrides:   engine,
 		Interval:    time.Duration(opts.PublishInterval) * time.Second,
+		Totals:      &monitor.Totals{Path: paths.StatsFile()},
 	}
 	pub := publish.Setup(opts.SensorMode, sup, publish.Commands{
 		Reload:     rndc.Reload,

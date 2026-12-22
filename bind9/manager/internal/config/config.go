@@ -158,6 +158,9 @@ func (p Paths) ZoneFile(zone string) string {
 // RPZFile backs the dynamic TTL override policy zone.
 func (p Paths) RPZFile() string { return filepath.Join(p.Dynamic, "ttl-override.rpz.zone") }
 
+// StatsFile keeps query counters across restarts.
+func (p Paths) StatsFile() string { return filepath.Join(p.Data, "stats.json") }
+
 // QueryLogFile is where named writes queries; the manager tails it.
 func (p Paths) QueryLogFile() string { return filepath.Join(p.Log, "queries.log") }
 
