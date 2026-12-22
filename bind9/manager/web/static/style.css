@@ -120,6 +120,8 @@ textarea.mono { font-size: 13px; }
 .settings-page { max-width: 880px; margin: 0 auto; }
 .card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 4px; }
 .card-head h2 { margin: 0; }
+.section-head { margin-bottom: 16px; }
+.section-head h2 { margin: 0; }
 .settings { display: flex; flex-direction: column; }
 .setting {
   display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 8px 24px; align-items: center;
