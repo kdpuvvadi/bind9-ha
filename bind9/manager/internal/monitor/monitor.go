@@ -50,7 +50,7 @@ type Snapshot struct {
 // Monitor collects snapshots on an interval.
 type Monitor struct {
 	StatsURL    string
-	Forwarders  []string
+	Upstreams   *upstream.Prober
 	ForwardOnly bool
 	Store       *store.Store
 	Overrides   interface{ Statuses() []override.Status }
@@ -132,7 +132,7 @@ func (m *Monitor) ResetTotals() {
 // Collect gathers a fresh snapshot, stores it and notifies listeners.
 func (m *Monitor) Collect(ctx context.Context) Snapshot {
 	snap := Snapshot{Time: time.Now(), Mode: "recursive"}
-	if len(m.Forwarders) > 0 {
+	if m.Upstreams.Len() > 0 {
 		snap.Mode = "forward first"
 		if m.ForwardOnly {
 			snap.Mode = "forward only"
@@ -158,7 +158,7 @@ func (m *Monitor) Collect(ctx context.Context) Snapshot {
 		snap.StatsSince = since
 	}
 
-	snap.Upstreams = upstream.ProbeAll(ctx, m.Forwarders, 2*time.Second)
+	snap.Upstreams = m.Upstreams.ProbeAll(ctx, 3*time.Second)
 	for _, u := range snap.Upstreams {
 		if u.Up {
 			snap.HealthyUpstreams++

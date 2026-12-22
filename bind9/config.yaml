@@ -37,6 +37,9 @@ options:
     - 1.1.1.1
     - 9.9.9.9
   forward_only: false
+  bootstrap_dns:
+    - 1.1.1.1
+    - 9.9.9.9
   allow_recursion:
     - 127.0.0.0/8
     - 10.0.0.0/8
@@ -62,6 +65,8 @@ schema:
   forwarders:
     - str
   forward_only: bool
+  bootstrap_dns:
+    - str
   allow_recursion:
     - str
   allow_query:
