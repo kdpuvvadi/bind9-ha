@@ -71,6 +71,33 @@ type envelope[T any] struct {
 	Data   T      `json:"data"`
 }
 
+// MQTTService holds broker details provided by the Mosquitto app.
+type MQTTService struct {
+	Host     string `json:"host"`
+	Port     int    `json:"port"`
+	SSL      bool   `json:"ssl"`
+	Username string `json:"username"`
+	Password string `json:"password"`
+}
+
+// MQTT returns the broker registered with the Supervisor, if any.
+func (c *Client) MQTT() (*MQTTService, error) {
+	var resp envelope[MQTTService]
+	if err := c.do(http.MethodGet, "/services/mqtt", nil, &resp); err != nil {
+		return nil, err
+	}
+	if resp.Data.Host == "" {
+		return nil, errors.New("no MQTT broker registered")
+	}
+	return &resp.Data, nil
+}
+
+// SetState writes an entity state through the Core API proxy.
+func (c *Client) SetState(entityID string, state any, attrs map[string]any) error {
+	body := map[string]any{"state": state, "attributes": attrs}
+	return c.do(http.MethodPost, "/core/api/states/"+entityID, body, nil)
+}
+
 // PrimaryAddresses returns the host's primary interface addresses without
 // prefix lengths, IPv4 first.
 func (c *Client) PrimaryAddresses() ([]string, error) {
