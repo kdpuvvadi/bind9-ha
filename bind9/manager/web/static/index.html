@@ -421,7 +421,7 @@
           <div class="stats">
             <div class="stat"><div class="muted small">Version</div><div class="value" x-text="s.version || '-'"></div></div>
             <div class="stat"><div class="muted small">Uptime</div><div class="value" x-text="s.running ? fmtDuration(s.uptime_seconds) : '-'"></div></div>
-            <div class="stat"><div class="muted small">Queries</div><div class="value" x-text="(s.queries_total || 0).toLocaleString()"></div></div>
+            <div class="stat"><div class="muted small">Queries since start</div><div class="value" x-text="(s.queries_total || 0).toLocaleString()"></div></div>
             <div class="stat"><div class="muted small">Queries / second</div><div class="value" x-text="s.queries_per_second ?? 0"></div></div>
             <div class="stat"><div class="muted small">Cache hit ratio</div><div class="value" x-text="(s.cache_hit_ratio ?? 0) + '%'"></div></div>
             <div class="stat"><div class="muted small">NXDOMAIN</div><div class="value" x-text="(s.nxdomain_rate ?? 0) + '%'"></div></div>
