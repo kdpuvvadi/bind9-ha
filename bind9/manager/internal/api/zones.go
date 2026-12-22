@@ -97,6 +97,9 @@ func (s *Server) zoneFile(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, service.ErrNotFound)
 		return
 	}
+	if r.URL.Query().Get("download") != "" {
+		attachment(w, zoneFileName(z))
+	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	_, _ = w.Write([]byte(render.ZoneFile(z)))
 }

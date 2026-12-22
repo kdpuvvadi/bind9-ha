@@ -63,6 +63,7 @@ func (s *Server) Handler() http.Handler {
 	s.routeStatus()
 	s.routeQueryLog()
 	s.routeSettings()
+	s.routeTransfer()
 	if s.Static != nil {
 		s.mux.Handle("GET /", s.static())
 	}

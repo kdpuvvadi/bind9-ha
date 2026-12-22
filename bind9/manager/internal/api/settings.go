@@ -69,24 +69,28 @@ func (s *Server) putOptions(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	o = normalize(o)
-	if err := o.Validate(); err != nil {
-		writeErr(w, &service.ValidationError{Msg: err.Error()})
-		return
-	}
-	if _, err := render.NamedConf(o, &store.Data{}, s.Svc.Paths); err != nil {
-		writeErr(w, &service.ValidationError{Msg: err.Error()})
-		return
-	}
-	err := s.Supervisor.SetOptions(o)
-	if errors.Is(err, supervisor.ErrUnavailable) {
-		err = writeOptionsFile(s.Svc.Paths.Options, o)
-	}
+	o, err := s.saveOptions(o)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, s.view(o))
+}
+
+// saveOptions validates and stores app options for the next restart.
+func (s *Server) saveOptions(o config.Options) (config.Options, error) {
+	o = normalize(o)
+	if err := o.Validate(); err != nil {
+		return o, &service.ValidationError{Msg: err.Error()}
+	}
+	if _, err := render.NamedConf(o, &store.Data{}, s.Svc.Paths); err != nil {
+		return o, &service.ValidationError{Msg: err.Error()}
+	}
+	err := s.Supervisor.SetOptions(o)
+	if errors.Is(err, supervisor.ErrUnavailable) {
+		err = writeOptionsFile(s.Svc.Paths.Options, o)
+	}
+	return o, err
 }
 
 func (s *Server) restart(w http.ResponseWriter, _ *http.Request) {
