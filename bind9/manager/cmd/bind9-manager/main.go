@@ -4,8 +4,12 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"time"
 
+	"bind9-manager/internal/bind"
 	"bind9-manager/internal/config"
+	"bind9-manager/internal/render"
+	"bind9-manager/internal/store"
 )
 
 func main() {
@@ -21,7 +25,7 @@ func main() {
 	}
 	switch os.Args[1] {
 	case "init":
-		err = paths.MkdirAll()
+		err = initBind(opts, paths)
 	case "serve":
 		slog.Info("starting", "forwarders", opts.Forwarders)
 		select {}
@@ -32,4 +36,22 @@ func main() {
 		slog.Error(os.Args[1], "err", err)
 		os.Exit(1)
 	}
+}
+
+// initBind prepares keys and renders the configuration before named starts.
+func initBind(opts config.Options, paths config.Paths) error {
+	if err := paths.MkdirAll(); err != nil {
+		return err
+	}
+	if _, err := bind.EnsureKey(paths.RNDCKey(), "rndc-key"); err != nil {
+		return err
+	}
+	st, err := store.Open(paths.Store)
+	if err != nil {
+		return err
+	}
+	return st.Update(func(d *store.Data) error {
+		render.BumpChanged(d, time.Now())
+		return render.Write(opts, d, paths, &bind.Checker{})
+	})
 }
