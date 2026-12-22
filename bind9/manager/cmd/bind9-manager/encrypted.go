@@ -2,12 +2,17 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log/slog"
+	"net"
+	"net/http"
+	"strconv"
 	"sync"
 	"time"
 
 	"bind9-manager/internal/acl"
 	"bind9-manager/internal/config"
+	"bind9-manager/internal/dohproxy"
 	"bind9-manager/internal/doq"
 	"bind9-manager/internal/querylog"
 	"bind9-manager/internal/render"
@@ -26,10 +31,18 @@ type encryption struct {
 	mu     sync.Mutex
 	doqUp  bool
 	doqErr string
+	dohUp  bool
+	dohErr string
 }
 
 func (e *encryption) Status() tlscert.Status {
 	st := tlscert.Status{}
+	e.mu.Lock()
+	st.DoHProxy = e.dohUp
+	if e.dohErr != "" {
+		st.Error = "DNS over HTTP for a reverse proxy: " + e.dohErr
+	}
+	e.mu.Unlock()
 	if !e.opts.Encrypted() {
 		return st
 	}
@@ -53,6 +66,9 @@ func (e *encryption) Status() tlscert.Status {
 }
 
 func (e *encryption) Run(ctx context.Context) {
+	if e.opts.DoHProxy {
+		go e.runDoHProxy(ctx)
+	}
 	if !e.opts.Encrypted() {
 		return
 	}
@@ -77,21 +93,66 @@ func (e *encryption) Run(ctx context.Context) {
 	}
 }
 
-func (e *encryption) runDoQ(ctx context.Context) {
-	srv := &doq.Server{
-		Addr:           ":853",
+// relay forwards queries to named from render.DoQRelay, applying the
+// configured ACLs and logging the real client with flag.
+func (e *encryption) relay(flag string) *doq.Server {
+	return &doq.Server{
 		Upstream:       "127.0.0.1:53",
 		Relay:          render.DoQRelay,
-		CertFile:       e.paths.TLSCert(),
-		KeyFile:        e.paths.TLSKey(),
 		AllowQuery:     acl.Parse(e.opts.AllowQuery),
 		AllowRecursion: acl.Parse(e.opts.AllowRecursion),
+		Flag:           flag,
 		Log: func(entry querylog.Entry) {
 			if e.svc.QueryLogSettings().Enabled {
 				e.qlog.Append(entry)
 			}
 		},
 	}
+}
+
+func (e *encryption) runDoHProxy(ctx context.Context) {
+	addr := ":" + strconv.Itoa(config.DoHProxyPort)
+	mux := http.NewServeMux()
+	mux.Handle("/dns-query", &dohproxy.Handler{
+		Resolver: e.relay("H"),
+		Trusted:  acl.Parse(e.opts.TrustedProxies),
+	})
+	srv := &http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+	go func() {
+		<-ctx.Done()
+		_ = srv.Close()
+	}()
+	for {
+		ln, err := net.Listen("tcp", addr)
+		e.mu.Lock()
+		e.dohUp, e.dohErr = err == nil, ""
+		if err != nil {
+			e.dohErr = err.Error()
+		}
+		e.mu.Unlock()
+		if err == nil {
+			slog.Info("DNS over HTTP for a reverse proxy listening", "addr", ln.Addr())
+			if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				slog.Error("DNS over HTTP listener stopped", "err", err)
+				e.mu.Lock()
+				e.dohUp, e.dohErr = false, err.Error()
+				e.mu.Unlock()
+			}
+			return
+		}
+		slog.Warn("DNS over HTTP listener not started, retrying", "err", err)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Minute):
+		}
+	}
+}
+
+func (e *encryption) runDoQ(ctx context.Context) {
+	srv := e.relay("Q")
+	srv.Addr = ":853"
+	srv.CertFile, srv.KeyFile = e.paths.TLSCert(), e.paths.TLSKey()
 	for {
 		err := srv.Listen()
 		e.mu.Lock()

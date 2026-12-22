@@ -105,6 +105,22 @@ func TestNamedConfDNSSECYesUsesBuiltInKey(t *testing.T) {
 	}
 }
 
+func TestNamedConfDoHProxyAllowsRelay(t *testing.T) {
+	o := config.Defaults()
+	o.DoHProxy = true
+	o.AllowQuery = []string{"192.168.0.0/16"}
+	out, err := NamedConf(o, &store.Data{}, config.NewPaths(t.TempDir()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, `acl "query_clients" { 192.168.0.0/16; 127.0.0.2; };`) {
+		t.Errorf("relay address missing from query ACL:\n%s", out)
+	}
+	if strings.Contains(out, "tls app-tls") || strings.Contains(out, "port 443") {
+		t.Errorf("the reverse-proxy listener needs no TLS or port 443 in named:\n%s", out)
+	}
+}
+
 func TestNamedConfEncryptedUpstreams(t *testing.T) {
 	o := config.Defaults()
 	o.Forwarders = []string{"192.168.1.1:5353", "https://cloudflare-dns.com/dns-query", "tls://9.9.9.9#dns.quad9.net", "8.8.8.8"}

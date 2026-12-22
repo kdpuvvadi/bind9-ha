@@ -5,6 +5,7 @@ package config
 import (
 	"encoding/json"
 	"fmt"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -31,12 +32,19 @@ type Options struct {
 	DoT              bool     `json:"dot"`
 	DoH              bool     `json:"doh"`
 	DoQ              bool     `json:"doq"`
+	DoHProxy         bool     `json:"doh_proxy"`
+	TrustedProxies   []string `json:"trusted_proxies"`
 	CertFile         string   `json:"certfile"`
 	KeyFile          string   `json:"keyfile"`
 }
 
-// Encrypted reports whether any encrypted DNS listener is requested.
+// Encrypted reports whether any encrypted DNS listener is requested. The
+// reverse-proxy DoH listener is not one: the proxy does the encryption.
 func (o Options) Encrypted() bool { return o.DoT || o.DoH || o.DoQ }
+
+// Relayed reports whether a manager listener forwards queries to named
+// from render.DoQRelay.
+func (o Options) Relayed() bool { return o.DoQ || o.DoHProxy }
 
 // UnmarshalJSON accepts integer options as numbers or numeric strings: the
 // Supervisor stores list(8|16|24) selections as strings.
@@ -88,10 +96,18 @@ func Defaults() Options {
 		SensorMode:       "auto",
 		PublishInterval:  30,
 		LogLevel:         "info",
+		TrustedProxies:   []string{DefaultTrustedProxies},
 		CertFile:         "fullchain.pem",
 		KeyFile:          "privkey.pem",
 	}
 }
+
+// DefaultTrustedProxies is Home Assistant's internal app network, where the
+// NGINX and Nginx Proxy Manager apps run.
+const DefaultTrustedProxies = "172.30.32.0/23"
+
+// DoHProxyPort is the container port of the plain-HTTP DoH listener.
+const DoHProxyPort = 8080
 
 // Load reads options from path, falling back to defaults if it does not exist.
 func Load(path string) (Options, error) {
@@ -141,6 +157,17 @@ func (o Options) Validate() error {
 	for _, f := range fwds {
 		if _, isIP := f.Addr(); f.Encrypted() && !isIP && len(nonEmpty(o.BootstrapDNS)) == 0 {
 			return fmt.Errorf("bootstrap_dns: needed to look up %s", f.Host)
+		}
+	}
+	for _, p := range o.TrustedProxies {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		if _, err := netip.ParsePrefix(p); err != nil {
+			if _, err := netip.ParseAddr(p); err != nil {
+				return fmt.Errorf("trusted_proxies: %q is not an IP address or CIDR", p)
+			}
 		}
 	}
 	if o.CertFile == "" || o.KeyFile == "" {

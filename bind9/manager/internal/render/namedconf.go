@@ -214,8 +214,8 @@ func NamedConf(o config.Options, d *store.Data, p config.Paths) (string, error) 
 	if (o.DoT || o.DoH) && fileExists(p.TLSCert()) && fileExists(p.TLSKey()) {
 		cd.DoT, cd.DoH = o.DoT, o.DoH && DoHSupported()
 	}
-	if o.DoQ {
-		// The QUIC listener enforces the configured ACLs itself.
+	if o.Relayed() {
+		// The QUIC and reverse-proxy DoH listeners enforce the ACLs themselves.
 		cd.AllowQuery = append(cd.AllowQuery, DoQRelay)
 		cd.AllowRecursion = append(cd.AllowRecursion, DoQRelay)
 	}

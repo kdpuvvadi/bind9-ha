@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 
+	"bind9-manager/internal/config"
 	"bind9-manager/internal/ptr"
 	"bind9-manager/internal/service"
 	"bind9-manager/internal/tlscert"
@@ -20,6 +21,10 @@ type meta struct {
 	Encryption       tlscert.Status `json:"encryption"`
 	// Ports maps container ports to host ports; empty outside the Supervisor.
 	Ports map[string]*int `json:"ports"`
+	// Hostname is this app's name on Home Assistant's internal network.
+	Hostname string `json:"hostname"`
+	// DoHProxyPort is the plain-HTTP DoH port for reverse proxies.
+	DoHProxyPort int `json:"doh_proxy_port"`
 }
 
 func (s *Server) routeMeta() {
@@ -42,12 +47,14 @@ func (s *Server) reload(w http.ResponseWriter, _ *http.Request) {
 
 func (s *Server) getMeta(w http.ResponseWriter, _ *http.Request) {
 	addrs, _ := s.Supervisor.PrimaryAddresses()
-	ports, _ := s.Supervisor.Ports()
-	if ports == nil {
-		ports = map[string]*int{}
+	self, _ := s.Supervisor.Self()
+	if self.Network == nil {
+		self.Network = map[string]*int{}
 	}
 	m := meta{
-		Ports:            ports,
+		Ports:            self.Network,
+		Hostname:         self.Hostname,
+		DoHProxyPort:     config.DoHProxyPort,
 		RecordTypes:      service.RecordTypes,
 		ServerAddresses:  addrs,
 		AutoPTR:          s.Svc.Opts.AutoPTR,

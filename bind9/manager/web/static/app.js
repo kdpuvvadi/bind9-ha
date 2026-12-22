@@ -129,6 +129,13 @@ function syncParentURL(path) {
   }
 }
 
+function detectOS() {
+  const p = ((navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || navigator.userAgent).toLowerCase();
+  if (p.includes("win")) return "windows";
+  if (p.includes("mac")) return "macos";
+  return "linux";
+}
+
 document.addEventListener("alpine:init", () => {
   Alpine.data("app", () => ({
     route: "zones",
@@ -748,9 +755,47 @@ document.addEventListener("alpine:init", () => {
   }));
 
   Alpine.data("guidePage", () => ({
+    platforms: [
+      { id: "windows", label: "Windows" },
+      { id: "macos", label: "macOS" },
+      { id: "linux", label: "Linux" },
+    ],
+    os: localStorage.getItem("guide-os") || detectOS(),
+    setOS(id) { this.os = id; localStorage.setItem("guide-os", id); },
+    // pick({windows, macos, linux}) returns the entry for the selected platform.
+    pick(choices) { return choices[this.os]; },
+    lookup(name) {
+      return this.os === "windows"
+        ? `Resolve-DnsName ${name} -Server ${this.ip}`
+        : `dig @${this.ip} ${name} +short`;
+    },
+    get curl() { return this.os === "windows" ? "curl.exe" : "curl"; },
+    kdig(port, extra) {
+      return `kdig @${this.ip} -p ${port}${extra} +tls-ca +tls-hostname=${this.host} home-assistant.io`;
+    },
+    get kdigInstall() {
+      return this.pick({
+        windows: "Windows has no kdig. Run it in WSL (sudo apt install knot-dnsutils) or from another computer.",
+        macos: "Install kdig with Homebrew: brew install knot.",
+        linux: "kdig is in the knot-dnsutils package (Debian, Ubuntu) or knot-utils (Fedora).",
+      });
+    },
+
     get ip() { return (this.meta.server_addresses || [])[0] || "HOME-ASSISTANT-IP"; },
     get enc() { return this.meta.encryption || {}; },
-    get anyEncrypted() { return this.enc.dot || this.enc.doh || this.enc.doq; },
+    get anyEncrypted() { return this.enc.dot || this.enc.doh || this.enc.doq || this.enc.doh_proxy; },
+    get proxyTarget() { return `http://${this.meta.hostname || "THIS-APP-HOSTNAME"}:${this.meta.doh_proxy_port || 8080}`; },
+    get nginxSnippet() {
+      return [
+        "location /dns-query {",
+        `    proxy_pass ${this.proxyTarget}/dns-query;`,
+        "    proxy_http_version 1.1;",
+        "    proxy_set_header Host $host;",
+        "    proxy_set_header X-Real-IP $remote_addr;",
+        "    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;",
+        "}",
+      ].join("\n");
+    },
 
     // The name clients must use: the first non-wildcard name on the
     // certificate, or a name under the wildcard.
