@@ -1,5 +1,27 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><title>BIND9 DNS</title></head>
-<body><p>BIND9 manager is running.</p></body>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BIND9 DNS</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js"></script>
+  <script defer src="vendor/alpine.min.js"></script>
+</head>
+<body x-data="app" x-cloak>
+  <header>
+    <h1>BIND9 DNS</h1>
+    <nav>
+      <a href="#/zones" :class="{active: route === 'zones' || route === 'zone'}">Zones</a>
+      <a href="#/cache" :class="{active: route === 'cache'}">Cache &amp; TTL</a>
+      <a href="#/status" :class="{active: route === 'status'}">Status</a>
+    </nav>
+  </header>
+
+  <main>
+    <!-- pages -->
+  </main>
+
+  <div class="toast" :class="{err: toast && toast.kind === 'err'}" x-show="toast" x-transition x-text="toast && toast.msg"></div>
+</body>
 </html>
