@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.3
+
+- Total queries and the NXDOMAIN, SERVFAIL and cache hit rates now survive
+  app and BIND restarts. The status page shows when counting started and has
+  a button to reset the counters.
+- Fix the query log skipping the first queries after BIND starts when its log
+  file did not exist yet.
+
 ## 0.2.2
 
 - Each page has its own URL in Home Assistant (`/<panel>/queries`,
