@@ -1,0 +1,128 @@
+# BIND9 DNS Server
+
+This app runs ISC BIND9 as an authoritative and recursive DNS server for your
+network. You manage it from the **BIND9 DNS** panel in the Home Assistant
+sidebar.
+
+## Features
+
+- Create forward zones and manage A, AAAA, CNAME, MX, TXT, SRV, NS, CAA and PTR
+  records from the web UI.
+- PTR records are created automatically for every A and AAAA record, in
+  reverse zones that are created for you.
+- Every change is validated with `named-checkconf` and `named-checkzone`
+  before BIND reloads. If validation fails, the previous configuration is
+  restored.
+- Cache tools: flush the whole cache, flush a single name or a whole tree,
+  search cache contents, and tune cache limits and serve-stale behaviour.
+- Per-hostname TTL overrides for names this server doesn't manage, such as
+  `google.com`.
+- Home Assistant entities for server status, zones, upstream servers and query
+  statistics, plus buttons to reload BIND and flush the cache.
+
+## Installation
+
+1. Go to **Settings → Apps → App store**, open the menu (top right) and choose
+   **Repositories**.
+2. Add `https://github.com/kdpuvvadi/bind9-ha`.
+3. Install **BIND9 DNS Server**, start it, and turn on **Show in sidebar**.
+4. Point your router's DHCP DNS setting, or individual clients, at your Home
+   Assistant host's IP address.
+
+Port 53 must be free on the host. If another DNS app (for example AdGuard Home
+or Pi-hole) is already using it, change one of the port mappings on the
+**Network** tab.
+
+## Configuration
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `forwarders` | `1.1.1.1`, `9.9.9.9` | Upstream resolvers. If empty, the server resolves from the root servers. |
+| `forward_only` | `false` | Only use the forwarders and never fall back to full recursion. |
+| `allow_recursion` | private ranges | Clients allowed to make recursive lookups. |
+| `allow_query` | `any` | Clients allowed to query the server at all. |
+| `dnssec_validation` | `auto` | BIND `dnssec-validation` setting. |
+| `auto_ptr` | `true` | Create PTR records for A and AAAA records. |
+| `auto_reverse_zones` | `true` | Create reverse zones as needed for auto PTRs. |
+| `reverse_v4_prefix` | `24` | Size of auto-created IPv4 reverse zones (8, 16 or 24). |
+| `reverse_v6_prefix` | `64` | Size of auto-created IPv6 reverse zones (a multiple of 4). |
+| `sensor_mode` | `auto` | How entities are published: `auto`, `mqtt`, `rest` or `off`. |
+| `publish_interval` | `30` | Seconds between statistics updates. |
+| `log_level` | `info` | Manager log level. |
+
+Zones, records, cache settings and TTL overrides are not app options. They live
+in the web UI and are stored in `/data/store.json`, which is included in Home
+Assistant backups.
+
+## Automatic PTR records
+
+When you add an A or AAAA record, the app derives its reverse name (for
+example `192.168.1.10` becomes `10.1.168.192.in-addr.arpa`) and adds a PTR
+record:
+
+- If you already manage a matching reverse zone, the PTR goes there.
+- Otherwise, if `auto_reverse_zones` is on, a reverse zone of the configured
+  prefix size is created, such as `1.168.192.in-addr.arpa` for a /24.
+
+Auto PTRs are removed when their source record or zone is deleted, and empty
+auto reverse zones are removed too. A PTR you add by hand always takes
+precedence. When two A records point to the same IP, the first one wins, and
+the conflict is listed in the UI. **Regenerate PTRs** rebuilds every auto PTR
+from scratch.
+
+## Cache and TTL overrides
+
+The **Cache** page can flush the whole cache, flush a single name (optionally
+including everything below it), and search the cache.
+
+**Global settings** map directly to BIND options: maximum TTL, maximum
+negative TTL, minimum TTL, minimum negative TTL, maximum cache size and
+serve-stale. BIND caps the global minimum TTL at 90 seconds.
+
+**TTL overrides** set a minimum TTL for a specific hostname that this server
+doesn't host. For example, if `api.example.org` is served upstream with a
+60-second TTL and you set a 3600-second override, clients get a 3600-second
+TTL for that name.
+
+- The app resolves the name upstream itself and writes the answer into a
+  response policy zone (`ttl-override.rpz`) with the raised TTL. When that TTL
+  runs out, it resolves the name again and refreshes the entry.
+- If the upstream TTL is already at or above the minimum, the override does
+  nothing and the normal answer is returned.
+- If the upstream lookup fails and serve-stale is on, the last known answer
+  keeps being served while the app retries with backoff.
+- Overrides cover A and AAAA records only. Answers rewritten by an override are
+  not DNSSEC validated for clients.
+- Flushing a name from the cache also refreshes any override that matches it.
+
+## Home Assistant entities
+
+With `sensor_mode: auto` the app uses MQTT discovery when an MQTT broker (the
+Mosquitto app) is installed, and the Home Assistant REST API otherwise.
+
+| Entity | Description |
+| --- | --- |
+| `binary_sensor.bind9_running` | BIND is answering. |
+| `sensor.bind9_zones` | Number of zones. The attributes list forward and reverse zones. |
+| `sensor.bind9_upstream_servers` | Reachable forwarders. The attributes include per-server latency. |
+| `sensor.bind9_queries_total`, `sensor.bind9_queries_per_second` | Query counters. |
+| `sensor.bind9_nxdomain_rate`, `sensor.bind9_servfail_rate` | Error rates (%). |
+| `sensor.bind9_cache_hit_ratio`, `sensor.bind9_cache_size` | Cache statistics. |
+| `sensor.bind9_recursive_clients` | Recursive clients currently being served. |
+| `sensor.bind9_ttl_overrides` | Active overrides. |
+| `sensor.bind9_uptime`, `sensor.bind9_version` | Diagnostics. |
+| `button.bind9_reload`, `button.bind9_flush_cache` | Actions (MQTT only). |
+
+MQTT entities are grouped under a **BIND9 DNS Server** device and show as
+unavailable when the app stops. REST entities have no device or unique ID, so
+they can't be renamed or edited in the UI, and they disappear after a Home
+Assistant restart until the next update arrives.
+
+## Troubleshooting
+
+- **Port 53 already in use:** another service on the host is bound to port 53.
+  Stop it or remap the port on the **Network** tab.
+- **Changes rejected:** the error shown in the UI comes from
+  `named-checkzone`. The previous configuration stays active.
+- **No entities:** check the app log for the publisher mode that was chosen.
+  `sensor_mode: mqtt` without a reachable broker disables entities.
